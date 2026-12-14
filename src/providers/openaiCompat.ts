@@ -1,0 +1,111 @@
+import { LocalPilotError } from '../shared/errors';
+import { arr, isRecord, num, str } from '../shared/guards';
+import { normalizeBaseUrl, type ProviderConfig } from '../shared/settings';
+import { badResponse, request } from './http';
+import { readSse } from './streams';
+import type { ChatChunk, ChatRequest, ModelInfo, Provider } from './types';
+
+/** LM Studio, llama.cpp server, vLLM, and anything else that speaks /v1/chat/completions. */
+export class OpenAICompatProvider implements Provider {
+  readonly config: ProviderConfig;
+  private readonly base: string;
+
+  constructor(config: ProviderConfig) {
+    this.config = config;
+    // Accept both "http://host:1234" and "http://host:1234/v1".
+    const b = normalizeBaseUrl(config.baseUrl);
+    this.base = /\/v\d+$/.test(b) ? b : `${b}/v1`;
+  }
+
+  private headers(): Record<string, string> {
+    const h: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (this.config.apiKey) h.Authorization = `Bearer ${this.config.apiKey}`;
+    return h;
+  }
+
+  async listModels(signal?: AbortSignal): Promise<ModelInfo[]> {
+    const res = await request(this.config, `${this.base}/models`, { headers: this.headers(), signal });
+    const json: unknown = await res.json();
+    if (!isRecord(json)) throw badResponse('/models is not an object');
+    return arr(json.data)
+      .filter(isRecord)
+      .map((m): ModelInfo => ({ id: str(m.id) ?? '' }))
+      .filter((m) => m.id && !/embed/i.test(m.id))
+      .sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  async describeModel(id: string): Promise<ModelInfo> {
+    // The OpenAI API has no capability endpoint; capabilities stay unknown.
+    return { id };
+  }
+
+  async *chat(req: ChatRequest): AsyncGenerator<ChatChunk, void, undefined> {
+    const res = await request(this.config, `${this.base}/chat/completions`, {
+      method: 'POST',
+      headers: this.headers(),
+      body: JSON.stringify({
+        model: req.model,
+        stream: true,
+        stream_options: { include_usage: true },
+        temperature: req.temperature,
+        messages: req.messages.map((m) =>
+          m.images?.length
+            ? {
+                role: m.role,
+                content: [
+                  { type: 'text', text: m.content },
+                  ...m.images.map((img) => ({
+                    type: 'image_url',
+                    image_url: { url: `data:image/jpeg;base64,${img}` },
+                  })),
+                ],
+              }
+            : { role: m.role, content: m.content },
+        ),
+      }),
+      signal: req.signal,
+    });
+    if (!res.body) throw badResponse('empty body');
+
+    const started = Date.now();
+    let promptTokens: number | undefined;
+    let completionTokens: number | undefined;
+    for await (const payload of readSse(res.body, req.signal)) {
+      let json: unknown;
+      try {
+        json = JSON.parse(payload);
+      } catch {
+        continue;
+      }
+      if (!isRecord(json)) continue;
+      if (isRecord(json.error)) {
+        throw new LocalPilotError({
+          code: 'HTTP_ERROR',
+          message: `Model server: ${str(json.error.message) ?? 'unknown error'}`,
+        });
+      }
+      if (isRecord(json.usage)) {
+        promptTokens = num(json.usage.prompt_tokens);
+        completionTokens = num(json.usage.completion_tokens);
+      }
+      const choice = arr(json.choices).find(isRecord);
+      const delta = choice && isRecord(choice.delta) ? choice.delta : undefined;
+      if (!delta) continue;
+      // llama.cpp / vLLM / LM Studio expose reasoning under one of these names.
+      const thinking = str(delta.reasoning_content) ?? str(delta.reasoning);
+      if (thinking) yield { type: 'thinking', text: thinking };
+      const content = str(delta.content);
+      if (content) yield { type: 'content', text: content };
+    }
+    const totalMs = Date.now() - started;
+    yield {
+      type: 'done',
+      stats: {
+        promptTokens,
+        completionTokens,
+        totalMs,
+        tokensPerSecond: completionTokens ? completionTokens / (totalMs / 1000) : undefined,
+      },
+    };
+  }
+}

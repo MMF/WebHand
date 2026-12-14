@@ -1,0 +1,59 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  @apply bg-white text-[13px] text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+}
+
+/* Rendered model markdown */
+.md > * + * {
+  @apply mt-2;
+}
+.md h1,
+.md h2,
+.md h3 {
+  @apply font-semibold;
+}
+.md h1 {
+  @apply text-base;
+}
+.md ul {
+  @apply list-disc pl-5;
+}
+.md ol {
+  @apply list-decimal pl-5;
+}
+.md li + li {
+  @apply mt-0.5;
+}
+.md a {
+  @apply text-indigo-600 underline dark:text-indigo-400;
+}
+.md code {
+  @apply rounded bg-zinc-100 px-1 py-px font-mono text-[12px] dark:bg-zinc-800;
+}
+.md pre {
+  @apply overflow-x-auto rounded-md bg-zinc-100 p-2 dark:bg-zinc-900;
+}
+.md pre code {
+  @apply bg-transparent p-0;
+}
+.md blockquote {
+  @apply border-l-2 border-zinc-300 pl-3 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400;
+}
+.md table {
+  @apply w-full border-collapse text-[12px];
+}
+.md th,
+.md td {
+  @apply border border-zinc-200 px-2 py-1 text-left dark:border-zinc-800;
+}

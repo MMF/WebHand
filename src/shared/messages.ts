@@ -1,0 +1,60 @@
+import type { HelpTopic, LPError } from './errors';
+import type { ProviderConfig } from './settings';
+import type { ChatMessage, ChatStats, ModelInfo } from '../providers/types';
+
+/**
+ * Long-lived port between the side panel and the service worker. Streaming goes over it,
+ * and while it is open Chrome keeps the worker alive.
+ */
+export const CHAT_PORT = 'localpilot/chat';
+
+export type PanelToWorker =
+  | { type: 'chat/start'; requestId: string; model: string; messages: ChatMessage[] }
+  | { type: 'chat/stop'; requestId: string };
+
+export type WorkerToPanel =
+  | { type: 'chat/delta'; requestId: string; content?: string; thinking?: string }
+  | { type: 'chat/done'; requestId: string; stats: ChatStats }
+  | { type: 'chat/error'; requestId: string; error: LPError }
+  /** The kill switch fired (Alt+Shift+S). */
+  | { type: 'killed' };
+
+/** One-shot request/response messages (chrome.runtime.sendMessage). */
+export interface RpcMap {
+  /** `provider` lets the options page test settings before saving them. */
+  'models/list': { req: { provider?: ProviderConfig }; res: ModelInfo[] };
+  'models/describe': { req: { provider?: ProviderConfig; model: string }; res: ModelInfo };
+}
+
+export type RpcType = keyof RpcMap;
+export type RpcRequest = { [K in RpcType]: { type: K } & RpcMap[K]['req'] }[RpcType];
+export type RpcResponse<T> = { ok: true; value: T } | { ok: false; error: LPError };
+
+export async function rpc<K extends RpcType>(
+  type: K,
+  req: RpcMap[K]['req'],
+): Promise<RpcResponse<RpcMap[K]['res']>> {
+  try {
+    const res = (await chrome.runtime.sendMessage({ type, ...req })) as
+      | RpcResponse<RpcMap[K]['res']>
+      | undefined;
+    return res ?? { ok: false, error: { code: 'UNKNOWN', message: 'No response from the background worker.' } };
+  } catch (err) {
+    return { ok: false, error: { code: 'UNKNOWN', message: err instanceof Error ? err.message : String(err) } };
+  }
+}
+
+export function isRpcRequest(msg: unknown): msg is RpcRequest {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    'type' in msg &&
+    (msg.type === 'models/list' || msg.type === 'models/describe')
+  );
+}
+
+/** Open the options page, optionally scrolled to a help section. */
+export function openOptions(section?: HelpTopic): void {
+  const url = chrome.runtime.getURL(`src/options/index.html${section ? `#${section}` : ''}`);
+  void chrome.tabs.create({ url });
+}

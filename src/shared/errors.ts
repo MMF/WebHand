@@ -1,0 +1,56 @@
+/** Errors that cross context boundaries (worker → panel) as plain, serializable data. */
+export type LPErrorCode =
+  | 'PROVIDER_UNREACHABLE' // nothing listening at the base URL
+  | 'CORS_BLOCKED' // Ollama refused the chrome-extension:// origin (403)
+  | 'AUTH_FAILED' // OpenAI-compatible server rejected the API key
+  | 'MODEL_NOT_FOUND'
+  | 'NO_MODEL_SELECTED'
+  | 'NO_TOOL_SUPPORT' // model can't do native tool calling (phase 3 falls back to JSON)
+  | 'DEBUGGER_REFUSED' // chrome.debugger couldn't attach (chrome:// pages, Web Store…)
+  | 'HTTP_ERROR'
+  | 'BAD_RESPONSE'
+  | 'ABORTED'
+  | 'UNKNOWN';
+
+/** Section of the options page that explains how to fix the error. */
+export type HelpTopic = 'setup-cors' | 'setup-ollama' | 'provider';
+
+export interface LPError {
+  code: LPErrorCode;
+  message: string;
+  detail?: string;
+  help?: HelpTopic;
+}
+
+export class LocalPilotError extends Error {
+  readonly code: LPErrorCode;
+  readonly detail: string | undefined;
+  readonly help: HelpTopic | undefined;
+
+  constructor(e: LPError) {
+    super(e.message);
+    this.name = 'LocalPilotError';
+    this.code = e.code;
+    this.detail = e.detail;
+    this.help = e.help;
+  }
+
+  toJSON(): LPError {
+    return { code: this.code, message: this.message, detail: this.detail, help: this.help };
+  }
+}
+
+export function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof LocalPilotError && err.code === 'ABORTED')
+  );
+}
+
+/** Normalize anything thrown into a serializable LPError. */
+export function toLPError(err: unknown): LPError {
+  if (err instanceof LocalPilotError) return err.toJSON();
+  if (isAbortError(err)) return { code: 'ABORTED', message: 'Stopped.' };
+  if (err instanceof Error) return { code: 'UNKNOWN', message: err.message };
+  return { code: 'UNKNOWN', message: String(err) };
+}

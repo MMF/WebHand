@@ -1,0 +1,53 @@
+import { createProvider } from '../providers';
+import { toLPError } from '../shared/errors';
+import { CHAT_PORT, isRpcRequest, type RpcRequest, type RpcResponse, type WorkerToPanel } from '../shared/messages';
+import { getSettings } from '../shared/settings';
+import { handleChatPort, stopAll } from './chatSession';
+
+const panelPorts = new Set<chrome.runtime.Port>();
+
+// Clicking the toolbar icon opens the side panel. Set on every worker start, not just on
+// install, so it survives Chrome restarts.
+void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(console.error);
+
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === 'install') void chrome.runtime.openOptionsPage();
+});
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== CHAT_PORT) return;
+  panelPorts.add(port);
+  port.onDisconnect.addListener(() => panelPorts.delete(port));
+  handleChatPort(port);
+});
+
+chrome.commands.onCommand.addListener((command) => {
+  if (command !== 'kill-switch') return;
+  stopAll();
+  const msg: WorkerToPanel = { type: 'killed' };
+  for (const p of panelPorts) p.postMessage(msg);
+});
+
+chrome.runtime.onMessage.addListener((msg: unknown, _sender, sendResponse) => {
+  if (!isRpcRequest(msg)) return false;
+  void handleRpc(msg).then(sendResponse);
+  return true; // async response
+});
+
+async function handleRpc(msg: RpcRequest): Promise<RpcResponse<unknown>> {
+  try {
+    const provider = createProvider(msg.provider ?? (await getSettings()).provider);
+    const signal = AbortSignal.timeout(15_000);
+    switch (msg.type) {
+      case 'models/list':
+        return { ok: true, value: await provider.listModels(signal) };
+      case 'models/describe':
+        return { ok: true, value: await provider.describeModel(msg.model, signal) };
+    }
+  } catch (err) {
+    const e = toLPError(err);
+    // A timeout on a one-shot call means the server is hanging, not that the user stopped it.
+    if (e.code === 'ABORTED') return { ok: false, error: { code: 'PROVIDER_UNREACHABLE', message: 'The model server did not answer within 15 s.' } };
+    return { ok: false, error: e };
+  }
+}

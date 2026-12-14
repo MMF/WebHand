@@ -1,0 +1,76 @@
+export type ProviderType = 'ollama' | 'openai';
+
+export interface ProviderConfig {
+  type: ProviderType;
+  /** e.g. http://localhost:11434 (Ollama) or http://localhost:1234/v1 (LM Studio). */
+  baseUrl: string;
+  /** Only for OpenAI-compatible servers that require one. Stored locally only. */
+  apiKey: string;
+}
+
+export interface Settings {
+  provider: ProviderConfig;
+  /** Model that drives chat and (from phase 3) the agent loop. */
+  defaultModel: string;
+  /** Model used by the `look` tool in dual-model mode (phase 5). Empty = off. */
+  visionModel: string;
+  temperature: number;
+  /** Context window passed to Ollama as options.num_ctx. */
+  numCtx: number;
+  /** Agent loop step limit (phase 3). */
+  maxSteps: number;
+  /** Screenshots are downscaled to this width before being sent (phase 5). */
+  screenshotMaxWidth: number;
+}
+
+export const DEFAULT_BASE_URLS: Record<ProviderType, string> = {
+  ollama: 'http://localhost:11434',
+  openai: 'http://localhost:1234/v1',
+};
+
+export const DEFAULT_SETTINGS: Settings = {
+  provider: { type: 'ollama', baseUrl: DEFAULT_BASE_URLS.ollama, apiKey: '' },
+  defaultModel: '',
+  visionModel: '',
+  temperature: 0.2,
+  numCtx: 16384,
+  maxSteps: 30,
+  screenshotMaxWidth: 1280,
+};
+
+const KEY = 'settings';
+
+/** Merge stored values over defaults, so new settings added later get sane values. */
+export function withDefaults(stored: Partial<Settings> | undefined): Settings {
+  return {
+    ...DEFAULT_SETTINGS,
+    ...stored,
+    provider: { ...DEFAULT_SETTINGS.provider, ...stored?.provider },
+  };
+}
+
+export async function getSettings(): Promise<Settings> {
+  const res = await chrome.storage.local.get(KEY);
+  return withDefaults(res[KEY] as Partial<Settings> | undefined);
+}
+
+export async function saveSettings(patch: Partial<Settings>): Promise<Settings> {
+  const next = withDefaults({ ...(await getSettings()), ...patch });
+  await chrome.storage.local.set({ [KEY]: next });
+  return next;
+}
+
+/** Subscribe to settings changes from any context. Returns an unsubscribe function. */
+export function onSettingsChanged(cb: (s: Settings) => void): () => void {
+  const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+    if (area === 'local' && changes[KEY]) {
+      cb(withDefaults(changes[KEY].newValue as Partial<Settings> | undefined));
+    }
+  };
+  chrome.storage.onChanged.addListener(listener);
+  return () => chrome.storage.onChanged.removeListener(listener);
+}
+
+export function normalizeBaseUrl(url: string): string {
+  return url.trim().replace(/\/+$/, '');
+}
