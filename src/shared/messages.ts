@@ -1,6 +1,8 @@
 import type { HelpTopic, LPError } from './errors';
 import type { ProviderConfig } from './settings';
-import type { ChatMessage, ChatStats, ModelInfo } from '../providers/types';
+import type { ChatStats, ModelInfo } from '../providers/types';
+import type { TurnInput } from '../agent/loop';
+import type { PageContextView, ToolCallView } from './chat';
 
 /**
  * Long-lived port between the side panel and the service worker. Streaming goes over it,
@@ -9,11 +11,13 @@ import type { ChatMessage, ChatStats, ModelInfo } from '../providers/types';
 export const CHAT_PORT = 'localpilot/chat';
 
 export type PanelToWorker =
-  | { type: 'chat/start'; requestId: string; model: string; messages: ChatMessage[] }
+  | ({ type: 'chat/start' } & TurnInput)
   | { type: 'chat/stop'; requestId: string };
 
 export type WorkerToPanel =
   | { type: 'chat/delta'; requestId: string; content?: string; thinking?: string }
+  | { type: 'chat/context'; requestId: string; context: PageContextView }
+  | { type: 'chat/tool'; requestId: string; tool: ToolCallView }
   | { type: 'chat/done'; requestId: string; stats: ChatStats }
   | { type: 'chat/error'; requestId: string; error: LPError }
   /** The kill switch fired (Alt+Shift+S). */

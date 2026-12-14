@@ -1,0 +1,320 @@
+import type { SnapshotOptions } from '../shared/pageProtocol';
+import type { RefRegistry } from './refs';
+import {
+  INLINE_TAGS,
+  INTERACTIVE_ROLES,
+  LANDMARK_ROLES,
+  SKIP_TAGS,
+  accessibleName,
+  collapse,
+  getRole,
+  stateOf,
+  textOf,
+  truncate,
+} from './roles';
+
+/** Layout access, injectable so the walker runs under jsdom (which has no layout). */
+export interface Geometry {
+  /** Rect relative to the element's own document viewport, or null if unknown. */
+  rect(el: Element): { x: number; y: number; width: number; height: number } | null;
+  viewport: { width: number; height: number };
+  /** Whether the element shows a pointer cursor (used to spot clickable divs). */
+  cursorPointer?(el: Element): boolean;
+  /** Extensions can read closed shadow roots (chrome.dom.openOrClosedShadowRoot). */
+  shadowRoot?(el: Element): ShadowRoot | null;
+}
+
+export interface TreeResult {
+  text: string;
+  elements: number;
+  truncated: boolean;
+}
+
+const MAX_NAME = 100;
+const MAX_TEXT_LINE = 300;
+const INTERACTIVE_SELECTOR =
+  'a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link],[role=checkbox],[role=menuitem],[role=tab],[contenteditable=""],[contenteditable=true]';
+
+/** Roles shown in "all" mode even without a name. */
+const ALWAYS_SHOWN = new Set(['heading', 'img', 'cell', 'gridcell', 'columnheader', 'rowheader', 'video', 'audio', 'progressbar', 'meter', 'caption']);
+
+/** Roles whose children we skip because the line already says everything. */
+const LEAF_ROLES = new Set(['textbox', 'searchbox', 'combobox', 'listbox', 'slider', 'spinbutton', 'img', 'progressbar', 'meter', 'video', 'audio']);
+
+class Writer {
+  readonly lines: string[] = [];
+  private chars = 0;
+  elements = 0;
+  truncated = false;
+  private text = '';
+  private textDepth = 0;
+
+  constructor(private readonly max: number) {}
+
+  get full(): boolean {
+    return this.truncated;
+  }
+
+  line(depth: number, s: string): void {
+    this.flushText();
+    this.push(depth, s);
+  }
+
+  addText(depth: number, s: string): void {
+    if (!this.text) this.textDepth = depth;
+    this.text += s;
+  }
+
+  flushText(): void {
+    const t = collapse(this.text);
+    this.text = '';
+    if (t.length >= 2 || /\w/.test(t)) this.push(this.textDepth, truncate(t, MAX_TEXT_LINE));
+  }
+
+  private push(depth: number, s: string): void {
+    if (this.truncated) return;
+    const line = `${'  '.repeat(Math.min(depth, 12))}${s}`;
+    if (this.chars + line.length + 1 > this.max) {
+      this.truncated = true;
+      return;
+    }
+    this.lines.push(line);
+    this.chars += line.length + 1;
+  }
+}
+
+interface Ctx {
+  filter: SnapshotOptions['filter'];
+  refs: RefRegistry;
+  geo: Geometry;
+  w: Writer;
+  origin: string;
+  /** Offset of the current (i)frame document within the top viewport. */
+  offset: { x: number; y: number };
+}
+
+interface Scope {
+  depth: number;
+  /** Plain text is collected (false inside rows: the row line already has it). */
+  text: boolean;
+  /** Inside an emitted interactive element: don't emit nested "clickable" divs. */
+  inInteractive: boolean;
+  /** Inside a row: plain cells are folded into the row line. */
+  inRow: boolean;
+}
+
+export function snapshotTree(doc: Document, options: SnapshotOptions, refs: RefRegistry, geo: Geometry): TreeResult {
+  const w = new Writer(options.maxChars);
+  const ctx: Ctx = { filter: options.filter, refs, geo, w, origin: safeOrigin(doc), offset: { x: 0, y: 0 } };
+  const root = doc.body ?? doc.documentElement;
+  refs.beginPass();
+  if (root) walkChildren(root, ctx, { depth: 0, text: options.filter === 'all', inInteractive: false, inRow: false });
+  w.flushText();
+  refs.prune();
+  return { text: w.lines.join('\n'), elements: w.elements, truncated: w.truncated };
+}
+
+function safeOrigin(doc: Document): string {
+  try {
+    return new URL(doc.URL).origin;
+  } catch {
+    return '';
+  }
+}
+
+function childrenOf(node: Element, geo: Geometry): Iterable<Node> {
+  const shadow = node.shadowRoot ?? geo.shadowRoot?.(node) ?? null;
+  if (shadow) return shadow.childNodes;
+  if (node.tagName === 'SLOT') {
+    const assigned = (node as HTMLSlotElement).assignedNodes({ flatten: true });
+    return assigned.length ? assigned : node.childNodes;
+  }
+  return node.childNodes;
+}
+
+function walkChildren(parent: Element, ctx: Ctx, scope: Scope): void {
+  for (const child of childrenOf(parent, ctx.geo)) {
+    if (ctx.w.full) return;
+    visit(child, ctx, scope);
+  }
+}
+
+function isHidden(el: Element): boolean {
+  if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') return true;
+  if (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'hidden') return true;
+  const style = el.ownerDocument.defaultView?.getComputedStyle(el);
+  if (!style) return false;
+  return style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse' || style.contentVisibility === 'hidden';
+}
+
+function visit(node: Node, ctx: Ctx, scope: Scope): void {
+  if (node.nodeType === 3) {
+    if (scope.text) ctx.w.addText(scope.depth, node.textContent ?? '');
+    return;
+  }
+  if (node.nodeType !== 1) return;
+  const el = node as Element;
+  const tag = el.tagName.toUpperCase();
+  if (SKIP_TAGS.has(tag) || isHidden(el)) return;
+
+  if (tag === 'SVG') {
+    // Icons: only meaningful when labelled.
+    const label = el.getAttribute('aria-label') ?? el.querySelector('title')?.textContent;
+    if (label && ctx.filter === 'all' && !scope.inInteractive) emit(el, 'img', collapse(label), [], ctx, scope);
+    return;
+  }
+
+  // A closed <details> renders only its summary (Chrome hides the rest via
+  // content-visibility, which inner elements' computed styles don't reveal).
+  if (tag === 'DETAILS' && !el.hasAttribute('open')) {
+    const summary = [...el.children].find((c) => c.tagName === 'SUMMARY');
+    if (summary) visit(summary, ctx, scope);
+    return;
+  }
+  // A label tied to a control: the control's line already carries the label text.
+  if (tag === 'LABEL' && (el as HTMLLabelElement).control) {
+    walkChildren(el, ctx, { ...scope, text: false });
+    return;
+  }
+
+  let role = getRole(el);
+  if (!role && !scope.inInteractive && isClickable(el, ctx)) role = 'clickable';
+  const block = !INLINE_TAGS.has(tag);
+  if (block) ctx.w.flushText();
+
+  if (role === 'iframe') {
+    visitFrame(el as HTMLIFrameElement, ctx, scope);
+    return;
+  }
+
+  const interactive = role !== null && INTERACTIVE_ROLES.has(role);
+  const isCell = role === 'cell' || role === 'gridcell' || role === 'columnheader' || role === 'rowheader';
+
+  // A cell holding a button or link: show the control, not the cell.
+  if (isCell && el.querySelector(INTERACTIVE_SELECTOR)) {
+    walkChildren(el, ctx, scope);
+    if (block) ctx.w.flushText();
+    return;
+  }
+  // Plain cells inside a row are already summarized on the row line.
+  if (isCell && scope.inRow) return;
+
+  if (role === 'row') {
+    const name = accessibleName(el, role) || rowSummary(el);
+    if (ctx.filter === 'all' && name) {
+      const depth = emit(el, 'row', name, stateOf(el, 'row'), ctx, scope);
+      walkChildren(el, ctx, { ...scope, depth, text: false, inRow: true });
+    } else {
+      walkChildren(el, ctx, { ...scope, text: false, inRow: true });
+    }
+    return;
+  }
+
+  const show =
+    role !== null &&
+    (interactive ||
+      (ctx.filter === 'all' && (ALWAYS_SHOWN.has(role) || LANDMARK_ROLES.has(role) || accessibleName(el, role) !== '')));
+
+  if (!show || role === null) {
+    walkChildren(el, ctx, scope);
+    if (block) ctx.w.flushText();
+    return;
+  }
+
+  const name = accessibleName(el, role);
+  // Empty headings/cells add noise.
+  if (!interactive && !LANDMARK_ROLES.has(role) && !name) {
+    walkChildren(el, ctx, scope);
+    return;
+  }
+  const depth = emit(el, role, name, stateOf(el, role), ctx, scope, el as HTMLAnchorElement);
+
+  if (LEAF_ROLES.has(role)) return;
+  const hasNestedControls = interactive || role === 'heading' ? el.querySelector(INTERACTIVE_SELECTOR) !== null : true;
+  if (!hasNestedControls) return; // name already carries the text
+  walkChildren(el, ctx, {
+    ...scope,
+    depth,
+    // Text inside a named control is already in its name.
+    text: scope.text && !interactive && role !== 'heading',
+    inInteractive: scope.inInteractive || interactive,
+  });
+  if (block) ctx.w.flushText();
+}
+
+/** Emit one element line; returns the depth for its children. */
+function emit(el: Element, role: string, name: string, states: string[], ctx: Ctx, scope: Scope, link?: HTMLAnchorElement): number {
+  const ref = ctx.refs.refFor(el);
+  let line = `[${ref}] ${role}`;
+  if (name) line += ` ${JSON.stringify(truncate(name, MAX_NAME))}`;
+  if (states.length) line += ` ${states.join(' ')}`;
+  if (role === 'link' && link) {
+    const href = shortHref(link, ctx.origin);
+    if (href) line += ` → ${href}`;
+  }
+  if (isOffscreen(el, ctx)) line += ' (offscreen)';
+  ctx.w.line(scope.depth, line);
+  ctx.w.elements++;
+  return scope.depth + 1;
+}
+
+function visitFrame(frame: HTMLIFrameElement, ctx: Ctx, scope: Scope): void {
+  let doc: Document | null = null;
+  try {
+    doc = frame.contentDocument;
+  } catch {
+    doc = null;
+  }
+  const name = accessibleName(frame, 'iframe');
+  if (!doc?.body) {
+    emit(frame, 'iframe', name, ['(cross-origin, not readable)'], ctx, scope);
+    return;
+  }
+  const depth = emit(frame, 'iframe', name, [], ctx, scope);
+  const r = ctx.geo.rect(frame);
+  const saved = ctx.offset;
+  const savedOrigin = ctx.origin;
+  ctx.offset = { x: saved.x + (r?.x ?? 0), y: saved.y + (r?.y ?? 0) };
+  ctx.origin = safeOrigin(doc);
+  walkChildren(doc.body, ctx, { ...scope, depth });
+  ctx.w.flushText();
+  ctx.offset = saved;
+  ctx.origin = savedOrigin;
+}
+
+function rowSummary(row: Element): string {
+  const cells = [...row.children].filter((c) => /^(TD|TH)$/.test(c.tagName) || /cell|header/.test(c.getAttribute('role') ?? ''));
+  const parts = (cells.length ? cells : [row]).map((c) => collapse(textOf(c))).filter(Boolean);
+  return parts.join(' | ');
+}
+
+function isClickable(el: Element, ctx: Ctx): boolean {
+  if (INLINE_TAGS.has(el.tagName) && el.tagName !== 'SPAN') return false;
+  const tabindex = el.getAttribute('tabindex');
+  const pointer = ctx.geo.cursorPointer?.(el) === true && !(el.parentElement && ctx.geo.cursorPointer?.(el.parentElement));
+  if (!(el.hasAttribute('onclick') || (tabindex !== null && Number(tabindex) >= 0) || pointer)) return false;
+  // Large containers with a pointer cursor are wrappers, not buttons.
+  const text = collapse(textOf(el));
+  return text.length > 0 && text.length <= 150 && !el.querySelector(INTERACTIVE_SELECTOR);
+}
+
+function isOffscreen(el: Element, ctx: Ctx): boolean {
+  const r = ctx.geo.rect(el);
+  if (!r) return false;
+  const x = r.x + ctx.offset.x;
+  const y = r.y + ctx.offset.y;
+  const { width: vw, height: vh } = ctx.geo.viewport;
+  return y + r.height <= 0 || y >= vh || x + r.width <= 0 || x >= vw;
+}
+
+export function shortHref(a: HTMLAnchorElement, origin: string): string {
+  const raw = a.getAttribute('href') ?? '';
+  if (!raw || raw.startsWith('javascript:')) return '';
+  try {
+    const u = new URL(a.href);
+    const s = u.origin === origin ? `${u.pathname}${u.search}${u.hash}` : `${u.host}${u.pathname === '/' ? '' : u.pathname}${u.search}`;
+    return truncate(s, 80);
+  } catch {
+    return truncate(raw, 80);
+  }
+}

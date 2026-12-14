@@ -1,5 +1,6 @@
 import type { Infer, ObjectSchema } from '../shared/schema';
 import type { LPError } from '../shared/errors';
+import type { PageSnapshot, PageText, SnapshotOptions } from '../shared/pageProtocol';
 import type { Settings } from '../shared/settings';
 
 /** Arguments as they arrive from the model, after runtime validation against `schema`. */
@@ -41,10 +42,38 @@ export type ToolResult =
       summary?: string;
       /** Screenshot: sent to vision models, otherwise shown only in the UI. */
       image?: ToolImage;
+      /** Small preview for the activity card. */
+      thumb?: ToolImage;
       /** Structured payload for the UI (e.g. extract_table rows). Not sent to the model. */
       data?: unknown;
     }
   | { ok: false; error: LPError };
+
+export interface ScreenshotOptions {
+  fullPage?: boolean;
+  /** Crop to one element (scrolled into view first). */
+  ref?: number;
+  /** Draw numbered boxes matching element refs (set-of-marks). */
+  marks?: boolean;
+}
+
+export interface ScreenshotResult {
+  /** Downscaled to settings.screenshotMaxWidth, for the model. */
+  image: ToolImage;
+  /** Small version for the side panel. */
+  thumb: ToolImage;
+  area: string;
+  note?: string;
+}
+
+/** Read access to the agent's current tab (content script + screenshots). */
+export interface PageDriver {
+  readonly tab: chrome.tabs.Tab & { id: number };
+  snapshot(options: SnapshotOptions): Promise<PageSnapshot>;
+  text(maxChars: number): Promise<PageText>;
+  highlight(refs: number[], label?: string): Promise<void>;
+  screenshot(options: ScreenshotOptions): Promise<ScreenshotResult>;
+}
 
 /**
  * Everything a tool may touch. Tools never reach for globals: this keeps them testable
@@ -57,7 +86,9 @@ export interface ToolContext {
   /** Aborted by the Stop button / Alt+Shift+S / max steps. Tools must honour it. */
   signal: AbortSignal;
   settings: Settings;
-  // page: PageDriver;          (phase 2) content-script snapshot, refs, highlight
+  page: PageDriver;
+  /** The model can see images (screenshots go to it, not just to the UI). */
+  vision: boolean;
   // input: InputDriver;        (phase 3) CDP trusted input with content-script fallback
   // tabs: AgentTabs;           (phase 4) the agent's tab group; rejects foreign tab ids
 }

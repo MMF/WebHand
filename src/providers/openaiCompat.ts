@@ -3,7 +3,7 @@ import { arr, isRecord, num, str } from '../shared/guards';
 import { normalizeBaseUrl, type ProviderConfig } from '../shared/settings';
 import { badResponse, request } from './http';
 import { readSse } from './streams';
-import type { ChatChunk, ChatRequest, ModelInfo, Provider } from './types';
+import type { ChatChunk, ChatMessage, ChatRequest, ModelInfo, Provider, ToolCall } from './types';
 
 /** LM Studio, llama.cpp server, vLLM, and anything else that speaks /v1/chat/completions. */
 export class OpenAICompatProvider implements Provider {
@@ -48,26 +48,19 @@ export class OpenAICompatProvider implements Provider {
         stream: true,
         stream_options: { include_usage: true },
         temperature: req.temperature,
-        messages: req.messages.map((m) =>
-          m.images?.length
-            ? {
-                role: m.role,
-                content: [
-                  { type: 'text', text: m.content },
-                  ...m.images.map((img) => ({
-                    type: 'image_url',
-                    image_url: { url: `data:image/jpeg;base64,${img}` },
-                  })),
-                ],
-              }
-            : { role: m.role, content: m.content },
-        ),
+        messages: req.messages.map(toOpenAIMessage),
+        // `think` isn't sent: OpenAI-compatible servers have no common equivalent.
+        ...(req.tools?.length
+          ? { tools: req.tools.map((t) => ({ type: 'function', function: t })) }
+          : {}),
       }),
       signal: req.signal,
     });
     if (!res.body) throw badResponse('empty body');
 
     const started = Date.now();
+    // Tool calls stream as fragments keyed by index; arguments arrive as partial JSON text.
+    const pending = new Map<number, { id: string; name: string; args: string }>();
     let promptTokens: number | undefined;
     let completionTokens: number | undefined;
     for await (const payload of readSse(res.body, req.signal)) {
@@ -96,6 +89,18 @@ export class OpenAICompatProvider implements Provider {
       if (thinking) yield { type: 'thinking', text: thinking };
       const content = str(delta.content);
       if (content) yield { type: 'content', text: content };
+      for (const tc of arr(delta.tool_calls).filter(isRecord)) {
+        const index = num(tc.index) ?? 0;
+        const fn = isRecord(tc.function) ? tc.function : {};
+        const cur = pending.get(index) ?? { id: '', name: '', args: '' };
+        cur.id ||= str(tc.id) ?? '';
+        cur.name += str(fn.name) ?? '';
+        cur.args += str(fn.arguments) ?? '';
+        pending.set(index, cur);
+      }
+    }
+    for (const [index, c] of [...pending].sort((a, b) => a[0] - b[0])) {
+      yield { type: 'tool_call', call: finishCall(c, index) };
     }
     const totalMs = Date.now() - started;
     yield {
@@ -108,4 +113,33 @@ export class OpenAICompatProvider implements Provider {
       },
     };
   }
+}
+
+function finishCall(c: { id: string; name: string; args: string }, index: number): ToolCall {
+  let parsed: unknown = {};
+  try {
+    parsed = c.args ? JSON.parse(c.args) : {};
+  } catch {
+    /* malformed: the loop reports missing args back to the model */
+  }
+  return { id: c.id || `call_${index + 1}`, name: c.name, arguments: isRecord(parsed) ? parsed : {} };
+}
+
+function toOpenAIMessage(m: ChatMessage): Record<string, unknown> {
+  if (m.role === 'tool') return { role: 'tool', tool_call_id: m.toolCallId ?? '', content: m.content };
+  const content = m.images?.length
+    ? [
+        { type: 'text', text: m.content },
+        ...m.images.map((img) => ({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${img}` } })),
+      ]
+    : m.content;
+  const out: Record<string, unknown> = { role: m.role, content };
+  if (m.toolCalls?.length) {
+    out.tool_calls = m.toolCalls.map((c) => ({
+      id: c.id,
+      type: 'function',
+      function: { name: c.name, arguments: JSON.stringify(c.arguments) },
+    }));
+  }
+  return out;
 }

@@ -1,37 +1,49 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { LPError } from '../../shared/errors';
+import { compactHistory } from '../../agent/history';
+import type { ThinkValue } from '../../providers/think';
+import type { MessagePart, UIMessage } from '../../shared/chat';
 import { CHAT_PORT, type PanelToWorker, type WorkerToPanel } from '../../shared/messages';
-import type { ChatMessage, ChatStats } from '../../providers/types';
 import { newId } from '../../ui/format';
+import { targetWindowId } from '../targetWindow';
 
-export interface UIMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  thinking?: string;
-  model?: string;
-  stats?: ChatStats;
-  error?: LPError;
-  pending?: boolean;
-}
+export type { UIMessage } from '../../shared/chat';
 
 const STORAGE_KEY = 'panel/conversation';
-const SYSTEM_PROMPT =
-  'You are LocalPilot, a helpful assistant running entirely on the user’s own machine. ' +
-  'Answer concisely. Use Markdown when it helps readability.';
+
+interface Stored {
+  messages: UIMessage[];
+  /** Per-chat thinking level; undefined = use the settings default. */
+  think?: ThinkValue;
+}
 
 /** Keep the conversation across panel close/reopen (cleared when the browser closes). */
-async function loadConversation(): Promise<UIMessage[]> {
+async function load(): Promise<Stored> {
   const res = await chrome.storage.session.get(STORAGE_KEY);
-  const stored = res[STORAGE_KEY] as UIMessage[] | undefined;
-  return (stored ?? []).map((m) => (m.pending ? { ...m, pending: false } : m));
+  const stored = res[STORAGE_KEY] as Stored | UIMessage[] | undefined;
+  const s: Stored = Array.isArray(stored) ? { messages: stored } : (stored ?? { messages: [] });
+  return { ...s, messages: s.messages.map((m) => (m.pending ? { ...m, pending: false } : m)) };
+}
+
+/** Append streamed text to the last part of the same kind, or start a new part. */
+function appendPart(parts: MessagePart[], kind: 'text' | 'thinking', text: string): MessagePart[] {
+  const last = parts.at(-1);
+  if (last && last.kind === kind) return [...parts.slice(0, -1), { kind, text: last.text + text }];
+  return [...parts, { kind, text }];
+}
+
+export interface SendOptions {
+  model: string;
+  think?: ThinkValue;
+  screenshot: boolean;
 }
 
 export function useChat() {
   const [messages, setMessages] = useState<UIMessage[]>([]);
+  const [think, setThink] = useState<ThinkValue | undefined>(undefined);
   const [loaded, setLoaded] = useState(false);
   const portRef = useRef<chrome.runtime.Port | null>(null);
   const activeRef = useRef<string | null>(null);
+  const windowIdRef = useRef<number | null>(null);
   const [busy, setBusy] = useState(false);
 
   const patch = useCallback((id: string, fn: (m: UIMessage) => UIMessage) => {
@@ -53,11 +65,29 @@ export function useChat() {
     (msg: WorkerToPanel) => {
       switch (msg.type) {
         case 'chat/delta':
-          patch(msg.requestId, (m) => ({
-            ...m,
-            content: m.content + (msg.content ?? ''),
-            thinking: msg.thinking ? (m.thinking ?? '') + msg.thinking : m.thinking,
-          }));
+          patch(msg.requestId, (m) => {
+            let parts = m.parts ?? [];
+            if (msg.thinking) parts = appendPart(parts, 'thinking', msg.thinking);
+            if (msg.content) parts = appendPart(parts, 'text', msg.content);
+            return { ...m, parts };
+          });
+          break;
+        case 'chat/context':
+          // Context belongs to the user message right before the reply.
+          setMessages((ms) => {
+            const i = ms.findIndex((m) => m.id === msg.requestId);
+            const user = i > 0 ? ms[i - 1] : undefined;
+            if (!user || user.role !== 'user') return ms;
+            return ms.map((m, j) => (j === i - 1 ? { ...m, context: msg.context } : m));
+          });
+          break;
+        case 'chat/tool':
+          patch(msg.requestId, (m) => {
+            const parts = m.parts ?? [];
+            const i = parts.findIndex((p) => p.kind === 'tool' && p.tool.id === msg.tool.id);
+            const part: MessagePart = { kind: 'tool', tool: msg.tool };
+            return { ...m, parts: i >= 0 ? parts.map((p, j) => (j === i ? part : p)) : [...parts, part] };
+          });
           break;
         case 'chat/done':
           finish(msg.requestId, (m) => ({ ...m, stats: msg.stats }));
@@ -96,8 +126,10 @@ export function useChat() {
   // Connect on open: the open port also keeps the service worker alive.
   useEffect(() => {
     getPort();
-    void loadConversation().then((ms) => {
-      setMessages(ms);
+    void targetWindowId().then((id) => (windowIdRef.current = id ?? null));
+    void load().then((s) => {
+      setMessages(s.messages);
+      setThink(s.think);
       setLoaded(true);
     });
     return () => {
@@ -109,26 +141,38 @@ export function useChat() {
 
   // Persist when not mid-stream (avoids a storage write per token).
   useEffect(() => {
-    if (loaded && !busy) void chrome.storage.session.set({ [STORAGE_KEY]: messages });
-  }, [messages, busy, loaded]);
+    if (loaded && !busy) {
+      const stored: Stored = { messages, think };
+      void chrome.storage.session.set({ [STORAGE_KEY]: stored }).catch(() => {
+        // Over the session-storage quota (screenshots): keep the newest half.
+        void chrome.storage.session.set({ [STORAGE_KEY]: { messages: messages.slice(-Math.ceil(messages.length / 2)), think } });
+      });
+    }
+  }, [messages, think, busy, loaded]);
 
   const send = useCallback(
-    (text: string, model: string) => {
+    async (text: string, opts: SendOptions) => {
       const content = text.trim();
       if (!content || activeRef.current) return;
+      const windowId = windowIdRef.current ?? (await targetWindowId());
+      if (windowId === undefined) return;
       const user: UIMessage = { id: newId(), role: 'user', content };
-      const reply: UIMessage = { id: newId(), role: 'assistant', content: '', model, pending: true };
+      const reply: UIMessage = { id: newId(), role: 'assistant', content: '', parts: [], model: opts.model, think: opts.think, pending: true };
 
-      const history: ChatMessage[] = [{ role: 'system', content: SYSTEM_PROMPT }];
-      for (const m of [...messages, user]) {
-        if (m.error || (m.role === 'assistant' && !m.content)) continue;
-        history.push({ role: m.role, content: m.content });
-      }
-
+      const history = compactHistory(messages.filter((m) => !m.pending));
       setMessages((ms) => [...ms, user, reply]);
       activeRef.current = reply.id;
       setBusy(true);
-      const msg: PanelToWorker = { type: 'chat/start', requestId: reply.id, model, messages: history };
+      const msg: PanelToWorker = {
+        type: 'chat/start',
+        requestId: reply.id,
+        model: opts.model,
+        think: opts.think,
+        windowId,
+        history,
+        userText: content,
+        screenshot: opts.screenshot,
+      };
       try {
         getPort().postMessage(msg);
       } catch {
@@ -152,5 +196,5 @@ export function useChat() {
     setMessages([]);
   }, [stop]);
 
-  return { messages, busy, send, stop, clear };
+  return { messages, busy, send, stop, clear, think, setThink, loaded };
 }

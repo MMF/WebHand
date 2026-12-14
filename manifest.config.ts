@@ -1,5 +1,6 @@
 import { defineManifest } from '@crxjs/vite-plugin';
 import pkg from './package.json' with { type: 'json' };
+import extKey from './extension-key.json' with { type: 'json' };
 
 const icons = {
   16: 'icons/icon-16.png',
@@ -10,6 +11,8 @@ const icons = {
 
 export default defineManifest({
   manifest_version: 3,
+  // Public key: pins the extension ID to extension-key.json's `id` wherever dist/ is loaded from.
+  key: extKey.key,
   name: 'LocalPilot',
   version: pkg.version,
   description: pkg.description,
@@ -19,10 +22,19 @@ export default defineManifest({
   side_panel: { default_path: 'src/sidepanel/index.html' },
   options_ui: { page: 'src/options/index.html', open_in_tab: true },
   background: { service_worker: 'src/background/index.ts', type: 'module' },
-  // Phase 1 needs sidePanel + storage. <all_urls> lets the worker reach any configured
-  // model server (localhost, LAN box) and is needed by the page tools from phase 2 on.
-  permissions: ['sidePanel', 'storage', 'unlimitedStorage'],
+  // tabs: read URL/title of the active tab. scripting: inject into tabs opened before
+  // install. debugger: full-page screenshots (and trusted input from phase 3).
+  // <all_urls>: read pages, capture screenshots, reach any configured model server.
+  permissions: ['sidePanel', 'storage', 'unlimitedStorage', 'tabs', 'scripting', 'debugger'],
   host_permissions: ['<all_urls>'],
+  content_scripts: [
+    {
+      matches: ['<all_urls>'],
+      js: ['src/content/index.ts'],
+      run_at: 'document_idle',
+      all_frames: false,
+    },
+  ],
   commands: {
     'kill-switch': {
       suggested_key: { default: 'Alt+Shift+S' },

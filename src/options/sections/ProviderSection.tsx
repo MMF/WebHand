@@ -148,8 +148,8 @@ export function ProviderSection({ provider, onChange, models, onModels, onHelp }
                     {c}
                   </span>
                 ))}
-              <span className="w-24 text-right text-[11px] text-zinc-500">
-                {[m.parameterSize, formatBytes(m.sizeBytes)].filter(Boolean).join(' · ')}
+              <span className="w-36 text-right text-[11px] text-zinc-500">
+                {[m.parameterSize, formatBytes(m.sizeBytes), m.contextLength ? `${Math.round(m.contextLength / 1024)}K ctx` : ''].filter(Boolean).join(' · ')}
               </span>
             </li>
           ))}

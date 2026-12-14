@@ -6,7 +6,9 @@ test.beforeAll(async () => void (ollama = await startFakeOllama()));
 test.afterAll(async () => ollama.close());
 test.beforeEach(() => ollama.setStrictOrigins(false));
 
-test('options page: test connection lists models with capabilities', async ({ context, extensionId }) => {
+test('options page: test connection lists models with capabilities', async ({ context, extensionId, worker }) => {
+  // Start from a provider that isn't the real local Ollama (which may be running).
+  await worker.evaluate(() => chrome.storage.local.set({ settings: { provider: { type: 'ollama', baseUrl: 'http://127.0.0.1:9', apiKey: '' } } }));
   const page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/src/options/index.html`);
   await page.getByLabel('Base URL').fill(ollama.url);
@@ -31,7 +33,7 @@ test('side panel: streams a reply, then Stop aborts a slow one', async ({ contex
   await page.goto(`chrome-extension://${extensionId}/src/sidepanel/index.html`);
   await expect(page.getByLabel('Model')).toHaveValue('fake-agent:8b');
 
-  const box = page.getByPlaceholder('Ask anything…');
+  const box = page.getByPlaceholder('Ask about this page…');
   await box.fill('hello there');
   await box.press('Enter');
   await expect(page.getByText('This reply is streamed.')).toBeVisible();

@@ -9,6 +9,7 @@ const TITLES: Partial<Record<LPError['code'], string>> = {
   NO_MODEL_SELECTED: 'No model selected',
   NO_TOOL_SUPPORT: 'Model lacks tool support',
   DEBUGGER_REFUSED: 'Debugger could not attach',
+  PAGE_RESTRICTED: 'Page not accessible',
 };
 
 export function ErrorCallout({

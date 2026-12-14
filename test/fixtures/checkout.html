@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Checkout - Demo Store</title>
+<style>body{font:14px system-ui;max-width:560px;margin:24px auto} label{display:block;margin:8px 0}</style></head>
+<body>
+  <h1>Checkout</h1>
+  <table aria-label="Order summary">
+    <tr><th>Item</th><th>Qty</th><th>Price</th></tr>
+    <tr><td>Mechanical keyboard</td><td>1</td><td>$129.00</td></tr>
+    <tr><td>USB-C cable</td><td>2</td><td>$18.00</td></tr>
+    <tr><td><strong>Total</strong></td><td></td><td><strong>$147.00</strong></td></tr>
+  </table>
+  <form aria-label="Payment" onsubmit="event.preventDefault();document.getElementById('done').hidden=false">
+    <label>Card number <input name="cc" autocomplete="cc-number" inputmode="numeric"></label>
+    <label>Expiry <input name="exp" placeholder="MM/YY"></label>
+    <label>CVC <input name="cvc" type="password"></label>
+    <button type="submit">Place order ($147.00)</button>
+  </form>
+  <p id="done" hidden>Order placed (fake store: nothing was charged).</p>
+</body>
+</html>

@@ -1,6 +1,14 @@
+import type { ObjectSchema } from '../shared/schema';
 import type { ProviderConfig } from '../shared/settings';
+import type { ThinkValue } from './think';
 
 export type Capability = 'completion' | 'tools' | 'vision' | 'thinking' | 'embedding';
+
+export interface ModelThinking {
+  /** Accepted `think` values, from /api/show `thinking.values` (e.g. [false, "low", …, "max"]). */
+  values: ThinkValue[];
+  default?: ThinkValue;
+}
 
 export interface ModelInfo {
   id: string;
@@ -8,16 +16,34 @@ export interface ModelInfo {
   parameterSize?: string;
   quantization?: string;
   family?: string;
-  /** Known only for Ollama (via /api/show). Undefined = unknown, not "none". */
+  /** Known only for Ollama. Undefined = unknown, not "none". */
   capabilities?: Capability[];
   contextLength?: number;
+  thinking?: ModelThinking;
+}
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+export interface ToolSpec {
+  name: string;
+  description: string;
+  parameters: ObjectSchema;
 }
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
-  /** Base64 images (no data: prefix) for vision models. */
+  /** Base64 JPEG/PNG (no data: prefix) for vision models. */
   images?: string[];
+  /** assistant: the tool calls it made. */
+  toolCalls?: ToolCall[];
+  /** tool: which tool / call this result answers. */
+  toolName?: string;
+  toolCallId?: string;
 }
 
 export interface ChatRequest {
@@ -26,25 +52,32 @@ export interface ChatRequest {
   temperature: number;
   numCtx: number;
   signal: AbortSignal;
+  tools?: ToolSpec[];
+  /** Omitted = let the server decide. Validate with resolveThink() first. */
+  think?: ThinkValue;
 }
 
 export interface ChatStats {
   promptTokens?: number;
   completionTokens?: number;
-  /** Generation speed, when the server reports it. */
   tokensPerSecond?: number;
   totalMs?: number;
+  /** Effective context window used for this turn, and how it was derived. */
+  contextWindow?: number;
+  contextNote?: string;
 }
 
 export type ChatChunk =
   | { type: 'content'; text: string }
   | { type: 'thinking'; text: string }
+  | { type: 'tool_call'; call: ToolCall }
   | { type: 'done'; stats: ChatStats };
 
 export interface Provider {
   readonly config: ProviderConfig;
   listModels(signal?: AbortSignal): Promise<ModelInfo[]>;
-  /** Fill in capabilities / context length for one model, where the server exposes them. */
   describeModel(id: string, signal?: AbortSignal): Promise<ModelInfo>;
+  /** Context the server actually loaded the model with (Ollama /api/ps), if loaded. */
+  loadedContext?(id: string, signal?: AbortSignal): Promise<number | undefined>;
   chat(req: ChatRequest): AsyncGenerator<ChatChunk, void, undefined>;
 }

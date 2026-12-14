@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { EXTENSION_ID, EXTENSION_ORIGIN } from '../../shared/extensionId';
 
 function Cmd({ children }: { children: string }) {
   const [copied, setCopied] = useState(false);
@@ -35,7 +36,8 @@ function detectOs(): Os {
 export function SetupHelp({ highlight }: { highlight: string }) {
   const [os, setOs] = useState<Os>(detectOs);
   const [scope, setScope] = useState<'this' | 'any'>('this');
-  const origin = scope === 'this' ? `chrome-extension://${chrome.runtime.id}` : 'chrome-extension://*';
+  const origin = scope === 'this' ? EXTENSION_ORIGIN : 'chrome-extension://*';
+  const pinned = chrome.runtime.id === EXTENSION_ID;
 
   const ring = (id: string) => (highlight === id ? 'ring-2 ring-amber-400 ring-offset-2 dark:ring-offset-zinc-950' : '');
 
@@ -76,7 +78,7 @@ export function SetupHelp({ highlight }: { highlight: string }) {
           </div>
           <label className="flex items-center gap-1.5 text-xs">
             <input type="radio" checked={scope === 'this'} onChange={() => setScope('this')} />
-            Only this extension (recommended)
+            Only LocalPilot (recommended)
           </label>
           <label className="flex items-center gap-1.5 text-xs">
             <input type="radio" checked={scope === 'any'} onChange={() => setScope('any')} />
@@ -118,9 +120,16 @@ export function SetupHelp({ highlight }: { highlight: string }) {
           )}
         </div>
         <p className="mt-3 text-xs text-zinc-500">
-          Then press <span className="font-medium">Test connection</span> above. The extension ID shown here changes if
-          you load the extension from a different folder; use “Any extension” if that is a nuisance.
+          Then press <span className="font-medium">Test connection</span> above. LocalPilot’s extension ID is fixed:{' '}
+          <code className="font-mono text-zinc-700 dark:text-zinc-300" data-testid="extension-id">{EXTENSION_ID}</code>. It stays the
+          same wherever you load <code className="font-mono">dist/</code> from, so you only set this once.
         </p>
+        {!pinned && (
+          <p className="mt-2 rounded-md bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+            This build is running as <code className="font-mono">{chrome.runtime.id}</code>, not the pinned ID. The manifest
+            “key” may be missing; rebuild from the repo or use “Any extension”.
+          </p>
+        )}
       </section>
 
       <section>

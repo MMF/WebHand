@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Canvas test</title></head>
+<body style="margin:0;background:#fff;font:14px system-ui">
+  <p style="padding:12px">The picture below is drawn on a canvas, so its text is not in the page's HTML.</p>
+  <canvas id="c" width="900" height="360" aria-hidden="true"></canvas>
+  <script>
+    const ctx = document.getElementById('c').getContext('2d');
+    ctx.fillStyle = '#facc15'; ctx.fillRect(40, 30, 820, 300);
+    ctx.fillStyle = '#7c3aed'; ctx.beginPath(); ctx.arc(170, 180, 90, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#111827'; ctx.font = 'bold 110px system-ui, sans-serif'; ctx.fillText('ZEBRA 47', 300, 220);
+  </script>
+</body>
+</html>

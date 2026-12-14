@@ -9,6 +9,8 @@ export function useModels() {
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [error, setError] = useState<LPError | null>(null);
   const [loading, setLoading] = useState(true);
+  /** Capabilities + thinking levels of the selected model (from /api/show). */
+  const [info, setInfo] = useState<ModelInfo | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -41,7 +43,20 @@ export function useModels() {
     });
   }, [refresh]);
 
+  const model = settings?.defaultModel ?? '';
+  useEffect(() => {
+    if (!model) return setInfo(null);
+    let live = true;
+    setInfo(null);
+    void rpc('models/describe', { model }).then((r) => {
+      if (live) setInfo(r.ok ? r.value : { id: model });
+    });
+    return () => {
+      live = false;
+    };
+  }, [model, settings?.provider.baseUrl]);
+
   const selectModel = useCallback((id: string) => void saveSettings({ defaultModel: id }), []);
 
-  return { settings, models, error, loading, refresh, selectModel };
+  return { settings, models, info, error, loading, refresh, selectModel };
 }

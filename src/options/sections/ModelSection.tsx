@@ -1,3 +1,4 @@
+import { THINK_LEVELS, thinkLabel, type ThinkValue } from '../../providers/think';
 import type { ModelInfo } from '../../providers/types';
 import type { Settings } from '../../shared/settings';
 import { Field, input } from '../ui';
@@ -57,6 +58,28 @@ export function ModelSection({ draft, models, onChange }: Props) {
       </Field>
       <NumberField label="Temperature" hint="Lower is more deterministic. 0.1–0.3 suits agents." value={draft.temperature} min={0} max={2} step={0.1} onChange={(temperature) => onChange({ temperature })} />
       <NumberField label="Context window (num_ctx)" hint="Tokens. Larger uses more memory." value={draft.numCtx} min={2048} max={262144} step={1024} onChange={(numCtx) => onChange({ numCtx })} />
+      <Field label="Default thinking level" hint="For new chats; snapped to what each model supports. Change per chat in the panel.">
+        <select
+          className={input}
+          value={String(draft.thinkLevel)}
+          onChange={(e) => {
+            const all: ThinkValue[] = [false, true, ...THINK_LEVELS];
+            const v = all.find((o) => String(o) === e.target.value);
+            if (v !== undefined) onChange({ thinkLevel: v });
+          }}
+        >
+          {([false, ...THINK_LEVELS] as ThinkValue[]).map((o) => (
+            <option key={String(o)} value={String(o)}>
+              {thinkLabel(o)}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <NumberField label="Page context size (chars)" hint="Outline of the current page sent with each message." value={draft.pageContextChars} min={1000} max={100000} step={1000} onChange={(pageContextChars) => onChange({ pageContextChars })} />
+      <label className="flex items-center gap-2 sm:col-span-2">
+        <input type="checkbox" checked={draft.autoPageContext} onChange={(e) => onChange({ autoPageContext: e.target.checked })} />
+        <span>Attach the current page (URL, title, outline) to every message</span>
+      </label>
       <NumberField label="Max agent steps" value={draft.maxSteps} min={1} max={200} step={1} onChange={(maxSteps) => onChange({ maxSteps })} />
       <NumberField label="Screenshot max width (px)" value={draft.screenshotMaxWidth} min={320} max={3840} step={64} onChange={(screenshotMaxWidth) => onChange({ screenshotMaxWidth })} />
     </div>

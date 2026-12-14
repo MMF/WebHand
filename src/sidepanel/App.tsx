@@ -5,11 +5,17 @@ import { Header } from './components/Header';
 import { MessageView } from './components/MessageView';
 import { useChat } from './hooks/useChat';
 import { useModels } from './hooks/useModels';
+import { useActiveTab } from './hooks/useActiveTab';
+import { resolveThink, thinkOptions } from '../providers/think';
 
 export function App() {
-  const { settings, models, error, loading, refresh, selectModel } = useModels();
-  const { messages, busy, send, stop, clear } = useChat();
+  const { settings, models, info, error, loading, refresh, selectModel } = useModels();
+  const { messages, busy, send, stop, clear, think: chatThink, setThink } = useChat();
+  const tab = useActiveTab();
   const model = settings?.defaultModel ?? '';
+  // Per-chat choice, else the settings default, snapped to what this model supports.
+  const think = info && settings ? resolveThink(info, chatThink ?? settings.thinkLevel) : undefined;
+  const vision = info?.capabilities?.includes('vision') ?? false;
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
@@ -48,7 +54,7 @@ export function App() {
           <div className="mt-16 text-center text-zinc-500">
             <img src="/icons/icon-48.png" alt="" className="mx-auto mb-3 h-10 w-10 opacity-90" />
             <div className="font-medium text-zinc-700 dark:text-zinc-300">LocalPilot</div>
-            <div className="mt-1 text-xs">Chatting with {model || 'your local model'}. Everything stays on this machine.</div>
+            <div className="mt-1 text-xs">Ask about the page you’re on. {model || 'Your local model'} sees its text and layout; nothing leaves this machine.</div>
           </div>
         )}
         {messages.map((m) => (
@@ -58,9 +64,14 @@ export function App() {
       <Composer
         busy={busy}
         disabled={!model}
-        onSend={(text) => {
+        tab={tab}
+        vision={vision}
+        thinkOptions={thinkOptions(info ?? undefined)}
+        think={think}
+        onThink={setThink}
+        onSend={(text, screenshot) => {
           stick.current = true;
-          send(text, model);
+          void send(text, { model, think, screenshot });
         }}
         onStop={stop}
       />

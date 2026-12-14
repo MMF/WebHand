@@ -1,0 +1,30 @@
+import type { PageContextView } from '../../shared/chat';
+
+/** Shows what page context went with a user message; expands to the exact outline sent. */
+export function ContextChip({ context }: { context: PageContextView }) {
+  let host = context.url;
+  try {
+    host = new URL(context.url).host || context.url;
+  } catch {
+    /* keep raw */
+  }
+  const label = context.error && !context.snapshot ? `Page not readable: ${context.error.message}` : `${context.title || host}`;
+  return (
+    <details className="mt-1 max-w-[85%] self-end text-[11px] text-zinc-500" data-testid="context-chip">
+      <summary className="flex cursor-pointer items-center justify-end gap-1.5 select-none">
+        {context.screenshot && <img src={context.screenshot} alt="Screenshot sent" className="h-5 rounded border border-zinc-200 dark:border-zinc-700" />}
+        <span className="truncate">
+          {context.snapshot !== undefined ? '📄 ' : ''}
+          {label}
+          {context.snapshot !== undefined && ` · ${context.elements} elements${context.truncated ? ' (truncated)' : ''}`}
+        </span>
+      </summary>
+      {context.screenshot && <img src={context.screenshot} alt="" className="mt-1 w-full rounded border border-zinc-200 dark:border-zinc-700" />}
+      {context.snapshot && (
+        <pre className="mt-1 max-h-64 overflow-auto rounded bg-zinc-50 p-2 text-left font-mono whitespace-pre-wrap text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+          {context.snapshot}
+        </pre>
+      )}
+    </details>
+  );
+}

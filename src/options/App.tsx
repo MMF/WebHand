@@ -66,9 +66,9 @@ export function App() {
             onModels={(list, final) => {
               setModels(list);
               if (!final) return;
-              // No default yet: prefer a model that reports tool support.
+              // No default yet, or it isn't on this server: prefer a model with tool support.
               setDraft((d) =>
-                d && !d.defaultModel && list.length
+                d && list.length && !list.some((m) => m.id === d.defaultModel)
                   ? { ...d, defaultModel: (list.find((m) => m.capabilities?.includes('tools')) ?? list[0])?.id ?? '' }
                   : d,
               );

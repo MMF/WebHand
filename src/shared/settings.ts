@@ -1,3 +1,5 @@
+import type { ThinkValue } from '../providers/think';
+
 export type ProviderType = 'ollama' | 'openai';
 
 export interface ProviderConfig {
@@ -19,8 +21,14 @@ export interface Settings {
   numCtx: number;
   /** Agent loop step limit (phase 3). */
   maxSteps: number;
-  /** Screenshots are downscaled to this width before being sent (phase 5). */
+  /** Screenshots are downscaled to this width before being sent to the model. */
   screenshotMaxWidth: number;
+  /** Preferred `think` level for new chats; resolved against each model's supported values. */
+  thinkLevel: ThinkValue;
+  /** Attach the active tab's URL, title and snapshot to every message. */
+  autoPageContext: boolean;
+  /** Character cap for the auto-attached snapshot. */
+  pageContextChars: number;
 }
 
 export const DEFAULT_BASE_URLS: Record<ProviderType, string> = {
@@ -36,6 +44,9 @@ export const DEFAULT_SETTINGS: Settings = {
   numCtx: 16384,
   maxSteps: 30,
   screenshotMaxWidth: 1280,
+  thinkLevel: 'low',
+  autoPageContext: true,
+  pageContextChars: 8000,
 };
 
 const KEY = 'settings';

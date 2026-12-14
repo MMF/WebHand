@@ -133,3 +133,74 @@ describe('OpenAICompatProvider', () => {
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer k');
   });
 });
+
+describe('tool calling', () => {
+  it('Ollama: parses tool_calls (object or string arguments) and sends tools', async () => {
+    const fetch = mockFetch(
+      new Response(
+        streamOf(
+          '{"message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":"read_page","arguments":{"filter":"all"}}}]},"done":false}\n',
+          '{"message":{"role":"assistant","content":"","tool_calls":[{"id":"x1","function":{"name":"get_text","arguments":"{\\"max_chars\\":900}"}}]},"done":false}\n',
+          '{"message":{"content":""},"done":true}\n',
+        ),
+      ),
+    );
+    const p = new OllamaProvider({ type: 'ollama', baseUrl: 'http://localhost:11434', apiKey: '' });
+    const tools = [{ name: 'read_page', description: 'd', parameters: { type: 'object' as const, properties: {} } }];
+    const chunks = await collect(p.chat({ ...req, tools }));
+    expect(chunks.filter((c) => c.type === 'tool_call')).toEqual([
+      { type: 'tool_call', call: { id: 'call_1', name: 'read_page', arguments: { filter: 'all' } } },
+      { type: 'tool_call', call: { id: 'x1', name: 'get_text', arguments: { max_chars: 900 } } },
+    ]);
+    const body = JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string) as { tools: unknown[] };
+    expect(body.tools).toEqual([{ type: 'function', function: tools[0] }]);
+  });
+
+  it('Ollama: replays assistant tool calls and tool results in its own format', async () => {
+    const fetch = mockFetch(new Response(streamOf('{"message":{"content":"ok"},"done":true}\n')));
+    const p = new OllamaProvider({ type: 'ollama', baseUrl: 'http://localhost:11434', apiKey: '' });
+    await collect(
+      p.chat({
+        ...req,
+        messages: [
+          { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'screenshot', arguments: {} }] },
+          { role: 'tool', content: 'Screenshot attached.', toolName: 'screenshot', toolCallId: 'c1', images: ['AAAA'] },
+        ],
+      }),
+    );
+    const body = JSON.parse((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body as string) as { messages: unknown[] };
+    expect(body.messages).toEqual([
+      { role: 'assistant', content: '', tool_calls: [{ function: { name: 'screenshot', arguments: {} } }] },
+      { role: 'tool', content: 'Screenshot attached.', tool_name: 'screenshot', images: ['AAAA'] },
+    ]);
+  });
+
+  it('OpenAI-compatible: assembles streamed tool-call fragments', async () => {
+    mockFetch(
+      new Response(
+        streamOf(
+          'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_a","function":{"name":"read_","arguments":"{\\"fil"}}]}}]}\n\n',
+          'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"page","arguments":"ter\\":\\"all\\"}"}}]}}]}\n\n',
+          'data: [DONE]\n\n',
+        ),
+      ),
+    );
+    const p = new OpenAICompatProvider({ type: 'openai', baseUrl: 'http://localhost:1234/v1', apiKey: '' });
+    const chunks = await collect(p.chat(req));
+    expect(chunks.find((c) => c.type === 'tool_call')).toEqual({ type: 'tool_call', call: { id: 'call_a', name: 'read_page', arguments: { filter: 'all' } } });
+  });
+});
+
+describe('loadedContext (/api/ps)', () => {
+  const p = new OllamaProvider({ type: 'ollama', baseUrl: 'http://localhost:11434', apiKey: '' });
+  it('reads context_length of the loaded model, matching :latest-less names', async () => {
+    mockFetch(Response.json({ models: [{ name: 'other:7b', model: 'other:7b', context_length: 4096 }, { name: 'qwen4:35b-a3b-nvfp4', model: 'qwen4:35b-a3b-nvfp4', context_length: 65536 }] }));
+    expect(await p.loadedContext('qwen4:35b-a3b-nvfp4')).toBe(65536);
+  });
+  it('is undefined when the model is not loaded or the server is old', async () => {
+    mockFetch(Response.json({ models: [] }));
+    expect(await p.loadedContext('brand-new-model:1b')).toBeUndefined();
+    mockFetch(new Response('', { status: 404 }));
+    expect(await p.loadedContext('x')).toBeUndefined();
+  });
+});

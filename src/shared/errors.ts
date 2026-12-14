@@ -7,6 +7,9 @@ export type LPErrorCode =
   | 'NO_MODEL_SELECTED'
   | 'NO_TOOL_SUPPORT' // model can't do native tool calling (phase 3 falls back to JSON)
   | 'DEBUGGER_REFUSED' // chrome.debugger couldn't attach (chrome:// pages, Web Store…)
+  | 'PAGE_RESTRICTED' // Chrome doesn't let extensions read this page (chrome://, Web Store…)
+  | 'NO_TAB'
+  | 'STALE_REF' // element ref from an older snapshot / page
   | 'HTTP_ERROR'
   | 'BAD_RESPONSE'
   | 'ABORTED'
