@@ -6,7 +6,7 @@
 import { writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { applyPalette, GIFEncoder, quantize } from 'gifenc/dist/gifenc.esm.js';
-import { startFakeOllama, type FakeOllama } from './fake-ollama';
+import { startFakeOllama, type FakeOllama, type ScriptStep } from './fake-ollama';
 import { startFixtures } from './fixtures-server';
 import { expect, openPanelFor, test, useProvider } from './extension';
 
@@ -132,6 +132,54 @@ test('hero screenshot + demo GIF: "Open the Finance folder…"', async ({ contex
   }
   enc.finish();
   writeFileSync(`${OUT}/demo.gif`, enc.bytes());
+});
+
+test('how it works: "Open the Security folder", step by step', async ({ context, worker, extensionId }) => {
+  await useProvider(worker, ollama.url, MODEL, { thinkLevel: 'low' });
+  await worker.evaluate(() => chrome.storage.local.set({ sitePermissions: { '127.0.0.1': 'auto' } }));
+  const composer = await context.newPage();
+  const { page, panel } = await openPanelFor(context, worker, extensionId, `${fixtures.url}/demo-drive.html`);
+  await size(page, panel);
+  await page.bringToFront();
+  await expect(panel.getByRole('button', { name: 'Send' })).toBeVisible();
+
+  let reached = -1;
+  const step = (i: number, s: ScriptStep): ScriptStep => ({
+    dynamic: () => {
+      reached = i;
+      return s;
+    },
+  });
+  ollama.script([
+    step(0, { thinking: 'The list is long and Security is not in view. I will search for it.', calls: [{ name: 'find', args: { query: 'Security' } }] }),
+    {
+      dynamic: () => {
+        reached = 1;
+        return { thinking: 'Found it: the Security folder button. Clicking it.', calls: [{ name: 'click', args: { ref: { $ref: 'button "Security"' } } }], delayMs: 2500 };
+      },
+    },
+    step(2, {
+      thinking: 'The heading is now Security and it lists six files.',
+      calls: [{ name: 'done', args: { summary: 'Opened **Security**. It has 6 files, including Access review Q4.xlsx, Incident runbook.docx and Pen test findings.xlsx.' } }],
+      delayMs: 2500,
+    }),
+  ]);
+
+  await send(panel, 'Open the Security folder');
+  // Step 1: the find result (the model is thinking about the click).
+  await expect.poll(() => reached, { timeout: 20_000 }).toBe(1);
+  await expect(panel.getByText('find', { exact: true }).first()).toBeVisible();
+  await page.waitForTimeout(900);
+  writeFileSync(`${OUT}/how-1-find.png`, (await compose(composer, page, panel)).png);
+  // Step 2: clicked; the folder is open, the model is checking.
+  await expect.poll(() => reached, { timeout: 20_000 }).toBe(2);
+  await expect(page.getByRole('heading', { name: 'Security' })).toBeVisible();
+  await page.waitForTimeout(900);
+  writeFileSync(`${OUT}/how-2-click.png`, (await compose(composer, page, panel)).png);
+  // Step 3: done.
+  await expect(panel.getByRole('button', { name: 'Send' })).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(400);
+  writeFileSync(`${OUT}/how-3-done.png`, (await compose(composer, page, panel)).png);
 });
 
 test('approval screenshot: buying asks first, target highlighted', async ({ context, worker, extensionId }) => {
