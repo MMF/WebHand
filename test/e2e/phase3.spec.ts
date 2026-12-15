@@ -343,7 +343,7 @@ test('thinking level is remembered per model; High shows a hint for action tasks
 });
 
 test('no horizontal scrolling: long lines wrap in the expanded page context; site chip changes mode in one click', async ({ context, worker, extensionId }) => {
-  const { panel } = await setup(context, worker, extensionId, 'tools.html');
+  const { page, panel } = await setup(context, worker, extensionId, 'tools.html');
   ollama.script([{ text: 'ok' }]);
   await start(panel, 'what is the tracking token?');
   await idle(panel);
@@ -359,7 +359,20 @@ test('no horizontal scrolling: long lines wrap in the expanded page context; sit
 
   await expect(panel.getByTestId('site-mode')).toHaveValue('ask');
   await panel.getByTestId('site-mode').selectOption('auto');
-  await expect.poll(() => worker.evaluate(() => chrome.storage.local.get('sitePermissions'))).toEqual({ sitePermissions: { [SITE]: 'auto' } });
+  await expect(panel.getByTestId('site-mode')).toHaveValue('auto');
+  // It applies, but the list in settings holds only what the user adds there.
+  const saved = () => worker.evaluate(async () => (await chrome.storage.local.get('sitePermissions')).sitePermissions ?? {});
+  expect(await saved()).toEqual({});
+  const options = await context.newPage();
+  await options.goto(`chrome-extension://${extensionId}/src/options/index.html#sites`);
+  await options.getByLabel('Site', { exact: true }).fill(SITE);
+  await options.getByLabel('Mode for new site').selectOption('blocked');
+  await options.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.bringToFront();
+  await expect(panel.getByTestId('site-mode')).toHaveValue('blocked'); // the list wins over the earlier pick
+  await panel.getByTestId('site-mode').selectOption('ask'); // and a listed site is changed in place
+  await expect(options.getByLabel(`Mode for ${SITE}`)).toHaveValue('ask');
+  expect(await saved()).toEqual({ [SITE]: 'ask' });
 });
 
 test('resume: a task cut off by a service-worker restart can be resumed from the panel', async ({ context, worker, extensionId }) => {

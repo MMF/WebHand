@@ -8,8 +8,9 @@ export function SitesSection() {
   const [host, setHost] = useState('');
   const [mode, setMode] = useState<SiteMode>('blocked');
   useEffect(() => {
-    void getSiteModes().then(setModes);
-    return onSiteModesChanged(setModes);
+    const load = () => void getSiteModes().then(setModes);
+    load();
+    return onSiteModesChanged(load);
   }, []);
   const entries = Object.entries(modes).sort(([a], [b]) => a.localeCompare(b));
 
@@ -24,7 +25,7 @@ export function SitesSection() {
     <div className="space-y-3">
       <p className="text-zinc-500">
         New sites start in <b>Ask before acting</b>: reading and opening things never asks, entering or changing data does. Delete, share, move, sending
-        messages, purchases, payments and downloads <b>always</b> ask, in every mode. An entry for <code>example.com</code> also covers its subdomains.
+        messages, purchases, payments and downloads <b>always</b> ask, in every mode. An entry for <code>example.com</code> also covers its subdomains. Only sites you add here are listed: a mode picked in the side panel lasts until Chrome closes.
       </p>
       {entries.length > 0 && (
         <table className="w-full text-left">

@@ -29,7 +29,7 @@ const MODE_SHORT: Record<SiteMode, string> = { ask: 'Ask first', auto: 'Auto', b
 /** One-click site permission: a native select styled as a chip. */
 function SiteChip({ site, onSiteMode }: { site: { host: string; mode: SiteMode }; onSiteMode: (m: SiteMode) => void }) {
   return (
-    <label className={`relative flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${MODE_STYLE[site.mode]}`} title={`${site.host}: ${SITE_MODE_LABELS[site.mode]}. Delete, share, move, send, buy and download always ask.`}>
+    <label className={`relative flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${MODE_STYLE[site.mode]}`} title={`${site.host}: ${SITE_MODE_LABELS[site.mode]}. Delete, share, move, send, buy and download always ask. A change here lasts until Chrome closes; add the site in settings to keep it.`}>
       {MODE_SHORT[site.mode]} ▾
       <select
         aria-label={`Site permission for ${site.host}`}
