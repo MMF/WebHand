@@ -10,6 +10,8 @@ export const btn = {
   secondary: `${base} border border-zinc-300 bg-white shadow-xs hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:bg-zinc-800`,
   ghost: `${base} text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800`,
   accent: `${base} text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950`,
+  /** Deletes a lot at once. */
+  dangerSolid: `${base} bg-red-600 text-white shadow-xs hover:bg-red-500 focus-visible:outline-red-500`,
   danger: `${base} text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950`,
 };
 
