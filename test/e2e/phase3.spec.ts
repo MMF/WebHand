@@ -231,7 +231,7 @@ test('JSON fallback for models without tool calling: tolerant parse, one retry o
   ollama.script([
     { text: 'Opening it.\n```json\n{"tool": "click", "args": {"ref": \n```' },
     { text: "Opening it.\n```json\n{tool: 'click', args: {ref: {{ref:button \"Apps\"}},},}\n```" },
-    { text: '```json\n{"tool": "done", "args": {"summary": "Opened the Apps folder."}}\n```' },
+    { text: '```json\n{"tool": "done", "args": {"summary": "Opened the Apps folder.", "actions_claimed": [{"type": "open_page"}]}}\n```' },
   ]);
   await start(panel, 'open Apps');
   await idle(panel);

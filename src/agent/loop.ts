@@ -3,6 +3,7 @@ import { resolveThink, type ThinkValue } from '../providers/think';
 import type { ChatMessage, ChatStats, ModelInfo, Provider, ProviderRaw, ToolCall } from '../providers/types';
 import { AgentTabSet } from './agentTabs';
 import { addEvidence, noEvidence, unprovenClaim, type Evidence } from './claimGuard';
+import { checkClaims, claimsRequest, mightClaim, parseClaims, type Claim } from './claims';
 import { CreationGuard } from './creationGuard';
 import { GifRecorder } from '../background/gifRecorder';
 import { acceptsImages, createLooker, type Looker } from './vision';
@@ -341,10 +342,25 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
   let claimReturned = false;
   /** Scheduled run: done came without the answer the user is waiting for; asked for once. */
   let answerRequested = false;
-  const unproven = async (text: string, report: boolean): Promise<string | null> => {
+  /** done came without a usable actions_claimed; asked for once. */
+  let claimsRequested = false;
+  const openTabs = async () => {
     const owned = env.tabs ? await env.tabs.list() : [];
     const titles = (owner: 'opened' | 'unknown') => owned.filter((t) => t.owner === owner).map((t) => t.title || t.url);
-    return unprovenClaim(text, evidence, { opened: titles('opened'), unknown: titles('unknown') }, { report });
+    return { opened: titles('opened'), unknown: titles('unknown') };
+  };
+  const unproven = async (text: string, report: boolean): Promise<string | null> => unprovenClaim(text, evidence, await openTabs(), { report });
+  /** Check the actions an answer claims, in any language; asks the model to list them if it didn't. */
+  const unprovenActions = async (text: string, listed: readonly Claim[] = []): Promise<string | null> => {
+    let claims: readonly Claim[] | null = listed;
+    if (!listed.length) {
+      if (!mightClaim(text)) return null;
+      claims = await oneShot(claimsRequest(text), resolveThink(env.info, 'low')).then(parseClaims, (err: unknown) => {
+        if (signal.aborted) throw err;
+        return null; // the server failed: the English check still stands
+      });
+    }
+    return claims?.length ? checkClaims(claims, evidence, await openTabs()) : null;
   };
   const unconfirmed = (problem: string) => `⚠️ **Not confirmed by WebHand:** ${problem}.`;
   const claimFeedback = (problem: string) =>
@@ -422,7 +438,9 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
           const tail = parsed.text || content;
           const said = partial + tail;
           partial = '';
-          const problem = await unproven(said, false);
+          let problem = await unproven(said, false);
+          // About to be asked for done, which lists its actions itself: no need for the follow-up.
+          if (!problem && (!acted || nudged)) problem = await unprovenActions(said);
           if (problem && !claimReturned) {
             claimReturned = true;
             // Streamed text is already on screen: say at once that it isn't confirmed.
@@ -628,6 +646,32 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     }
   }
 
+  /** One request outside the conversation, without tools. */
+  async function oneShot({ system, user, format }: { system: string; user: string; format?: Record<string, unknown> }, think: ThinkValue | undefined): Promise<string> {
+    let text = '';
+    for await (const chunk of provider.chat({
+      model: input.model,
+      messages: fitToBudget(
+        [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+        budget.tokens,
+        undefined,
+        { reserve: replyTokens(input.think, budget.tokens) },
+      ).messages,
+      temperature: 0,
+      numCtx: env.numCtx,
+      signal,
+      // A validated level: some models return [] for structured output with thinking off.
+      ...(think !== undefined ? { think } : {}),
+      ...(format ? { format } : {}),
+    })) {
+      if (chunk.type === 'content') text += chunk.text;
+    }
+    return text.trim();
+  }
+
   async function finish(outcome: { answer?: string; unconfirmed?: boolean } = {}): Promise<void> {
     if (limits.loaded === undefined) {
       // The model was loaded by this request: record what Ollama actually allocated.
@@ -668,7 +712,12 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
             : `Unknown tool "${call.name}". Available: ${env.tools.map((t) => t.name).join(', ')}.`,
       });
     }
-    const args = validateArgs(tool.schema, call.arguments);
+    let args = validateArgs(tool.schema, call.arguments);
+    if (tool.name === 'done' && !args.ok) {
+      // A model that can't write the list must not be stuck here: ask once, then find out ourselves.
+      if (claimsRequested) args = validateArgs(tool.schema, { ...call.arguments, actions_claimed: [] });
+      claimsRequested = true;
+    }
     if (!args.ok) return fail({ code: 'UNKNOWN', message: `Invalid arguments for ${call.name}: ${args.errors.join('; ')}` });
     const tabs = env.tabs;
     if (!tabs) return fail({ code: 'NO_TAB', message: 'There is no tab to work with.' });
@@ -684,7 +733,10 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
           'Asked for the answer itself',
         );
       }
-      const problem = (await unproven(String(args.value.summary), true)) ?? (answer ? await unproven(answer, false) : null);
+      const problem =
+        (await unproven(String(args.value.summary), true)) ??
+        (answer ? await unproven(answer, false) : null) ??
+        (await unprovenActions([String(args.value.summary), answer].join('\n').trim(), args.value.actions_claimed as Claim[]));
       if (problem && !claimReturned) {
         claimReturned = true;
         return fail({ code: 'UNKNOWN', message: claimFeedback(problem) }, 'error', 'Not accepted: no tool result backs this up');
@@ -710,30 +762,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
         },
         stop: (filename) => gif.stop(filename),
       },
-      async llm({ system, user, format }) {
-        let text = '';
-        for await (const chunk of provider.chat({
-          model: input.model,
-          messages: fitToBudget(
-            [
-              { role: 'system', content: system },
-              { role: 'user', content: user },
-            ],
-            budget.tokens,
-            undefined,
-            { reserve: replyTokens(input.think, budget.tokens) },
-          ).messages,
-          temperature: 0,
-          numCtx: env.numCtx,
-          signal,
-          // The chat's own (validated) level: some models return [] for structured output with thinking off.
-          ...(input.think !== undefined ? { think: input.think } : {}),
-          ...(format ? { format } : {}),
-        })) {
-          if (chunk.type === 'content') text += chunk.text;
-        }
-        return text.trim();
-      },
+      llm: (req) => oneShot(req, input.think),
       notes: {
         add(text: string) {
           notes.push(text);
@@ -843,7 +872,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
       const openedBefore = tabs.opened;
       result = await tool.execute(args.value, ctx);
       if (result.ok && result.final && unconfirmedDone) result.final.unconfirmed = true;
-      if (result.ok) addEvidence(evidence, tool.name, result);
+      if (result.ok) addEvidence(evidence, tool.name, result, { args: args.value, openedTabs: tabs.opened - openedBefore });
       // Pages can open tabs on a click, so the limit can't stop those: tell the model.
       if (result.ok && isAction && tabs.opened > openedBefore) {
         const n = (await tabs.list()).filter((t) => t.owner === 'opened').length;

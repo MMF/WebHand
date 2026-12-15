@@ -61,7 +61,7 @@ test('a cut-off tool call (HTTP 500) after a navigation is retried, and the task
 
 test('repeated failures: less context and low thinking, then plain JSON calls', async ({ context, worker, extensionId }) => {
   const { page, panel } = await open(context, worker, extensionId, { thinkLevel: 'high' });
-  ollama.script([{ calls: [{ name: 'get_text', args: {} }] }, nav(), CUT, CUT, CUT, { text: '```json\n{"tool": "done", "args": {"summary": "Finished in JSON mode."}}\n```' }]);
+  ollama.script([{ calls: [{ name: 'get_text', args: {} }] }, nav(), CUT, CUT, CUT, { text: '```json\n{"tool": "done", "args": {"summary": "Finished in JSON mode.", "actions_claimed": []}}\n```' }]);
   await start(panel, 'open the forms page');
   await expect(panel.getByTestId('result-card')).toContainText('Finished in JSON mode.');
   await expect(retries(panel)).toHaveCount(3);

@@ -207,7 +207,7 @@ Page outlines are capped at about 6K tokens. Long tables are cut to their first 
 ones in view, and on big pages each off-screen section becomes one line.
 
 Tool definitions are part of every request, so only the common tools are sent at first (about
-1,800 tokens). Others join when the request, the page or the task calls for them, such as the
+1,900 tokens). Others join when the request, the page or the task calls for them, such as the
 tab tools once there is a second tab, or `handle_dialog` when a dialog is open. The model can
 also load one itself with `more_tools`. The `… ctx` hover shows what they take.
 
@@ -257,7 +257,10 @@ Other behaviour around actions:
   **Close them** / **Keep** buttons.
 - **Claims are checked.** If the model says it closed tabs, or created or sent something,
   and no tool result in that task shows it, the answer goes back to the model once. If it
-  insists, you see "Not confirmed by WebHand". The check recognizes English phrasing only.
+  insists, you see "Not confirmed by WebHand". It works in
+  any language: the model lists the actions its answer claims (`done` requires the list, and
+  a plain answer gets a short follow-up question), and WebHand compares that list with the
+  tool calls that really happened. Plain questions answered in English skip the follow-up.
 - **Duplicate creations are blocked.** The model can't create, send or upload the same
   thing twice in a task without giving a reason.
 - **JavaScript dialogs** (alert, confirm, "leave page?") are reported to the model, which

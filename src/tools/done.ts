@@ -1,3 +1,4 @@
+import { claimList } from '../agent/claims';
 import { defineTool } from './types';
 
 export default defineTool({
@@ -8,8 +9,9 @@ export default defineTool({
     properties: {
       summary: { type: 'string', description: 'What you did and the outcome you verified.' },
       result: { type: 'string', description: 'The answer or data asked for, in the format asked for, without a preamble.' },
+      actions_claimed: claimList,
     },
-    required: ['summary'],
+    required: ['summary', 'actions_claimed'],
   },
   requiresApproval: false,
   async execute({ summary, result }) {

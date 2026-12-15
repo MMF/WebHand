@@ -7,6 +7,9 @@
  * - `script(steps)`: the next /api/chat requests answer with these steps, in order. Tool
  *   args may contain `{ $ref: 'button "Security"' }`, resolved to the ref of the first
  *   matching line in the newest page outline the model was sent.
+ * - `done` in a script gets `actions_claimed: []` unless it sets its own. The follow-up that
+ *   asks for the actions of an answer is answered from `setClaims` and kept in
+ *   `claimRequests`, so it never uses up a step of the script.
  * - Models named "*notools*" have no native tool support (JSON fallback mode).
  * - Models named "*blind*" call tools but can't see images; "*vision*" see but have no tools.
  */
@@ -37,6 +40,10 @@ export type ScriptStep =
 export interface FakeOllama {
   url: string;
   requests: ChatBody[];
+  /** "Which actions does this answer claim?" follow-ups. */
+  claimRequests: ChatBody[];
+  /** What the follow-up is answered with (default: none). */
+  setClaims(claims: { type: string; count?: number; name?: string }[]): void;
   /** Replace the script queue. */
   script(steps: ScriptStep[]): void;
   /** Steps not yet used. */
@@ -57,6 +64,8 @@ export async function startFakeOllama(port = 0, opts: { alias?: string } = {}): 
   let loaded = { context_length: 32768, runner: 'llamacpp' };
   const requests: ChatBody[] = [];
   let queue: ScriptStep[] = [];
+  const claimRequests: ChatBody[] = [];
+  let claims: object[] = [];
 
   /** Resolve { $ref } against the newest outline line matching the pattern. */
   const findRef = (pattern: string, after: string | undefined, messages: ChatBody['messages']): number => {
@@ -130,6 +139,13 @@ export async function startFakeOllama(port = 0, opts: { alias?: string } = {}): 
     }
     if (req.url === '/api/chat') {
       const chat = JSON.parse(body) as ChatBody;
+      if (chat.format && 'actions_claimed' in ((chat.format.properties ?? {}) as object)) {
+        claimRequests.push(chat);
+        res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+        res.write(`${JSON.stringify({ message: { role: 'assistant', content: JSON.stringify({ actions_claimed: claims }) }, done: false })}\n`);
+        res.end(`${JSON.stringify({ message: { role: 'assistant', content: '' }, done: true, done_reason: 'stop' })}\n`);
+        return;
+      }
       requests.push(chat);
       const last = chat.messages.at(-1);
       const request = (last?.content ?? '').split('User request: ').at(-1) ?? '';
@@ -155,7 +171,7 @@ export async function startFakeOllama(port = 0, opts: { alias?: string } = {}): 
         if ('calls' in step) {
           let tool_calls;
           try {
-            tool_calls = step.calls.map((c) => ({ function: { name: c.name, arguments: resolve((c.args ?? {}) as ScriptArg, chat.messages) } }));
+            tool_calls = step.calls.map((c) => ({ function: { name: c.name, arguments: resolve((c.name === 'done' ? { actions_claimed: [], ...c.args } : (c.args ?? {})) as ScriptArg, chat.messages) } }));
           } catch (e) {
             line({ message: { role: 'assistant', content: String(e) }, done: false });
             return done(1);
@@ -203,6 +219,8 @@ export async function startFakeOllama(port = 0, opts: { alias?: string } = {}): 
   return {
     url: `http://127.0.0.1:${actualPort}`,
     requests,
+    claimRequests,
+    setClaims: (v) => void (claims = v),
     script: (steps) => void (queue = [...steps]),
     remaining: () => queue.length,
     setStrictOrigins: (v) => void (strict = v),

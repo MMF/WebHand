@@ -23,6 +23,8 @@ test.afterAll(async () => {
 });
 test.beforeEach(() => {
   ollama.requests.length = 0;
+  ollama.claimRequests.length = 0;
+  ollama.setClaims([]);
   ollama.script([]);
 });
 
@@ -117,6 +119,37 @@ test('a false "already closed" is sent back, investigated and put right; if the 
   await run(panel, 'close the tabs you opened');
   await expect(card(panel, 'done')).toHaveAttribute('data-status', 'error');
   await expect(panel.getByTestId('result-card').last()).toContainText('Closed the 2 tabs I had opened.');
+  await expect(panel.getByTestId('result-card').last()).not.toContainText('Not confirmed');
+  expect(agentPages(context)).toHaveLength(0);
+});
+
+test('a false claim in Arabic is caught too, as plain text and through done', async ({ context, worker, extensionId }) => {
+  const { panel } = await setup(context, worker, extensionId);
+  const lie = 'أغلقت جميع التبويبات';
+  ollama.script([open(1), open(2), done('Read two articles.')]);
+  await run(panel, 'research two articles');
+
+  // Plain text: the follow-up lists the action, the tool log doesn't have it.
+  ollama.claimRequests.length = 0;
+  ollama.setClaims([{ type: 'close_tabs' }]);
+  ollama.script([{ text: lie }, { text: lie }]);
+  await run(panel, 'أغلق التبويبات التي فتحتها');
+  expect(ollama.claimRequests[0]!.messages.at(-1)!.content).toContain(lie);
+  expect(last()).toMatch(/not accepted: no tool call in this task closed a tab, and 2 tabs are still open/);
+  await expect(panel.getByTestId('assistant-message').last()).toContainText('Not confirmed by WebHand: no tool call in this task closed a tab');
+
+  // done with the claim listed, and done that lists nothing while its summary claims it.
+  const said = (actions_claimed: { type: string }[]): ScriptStep => ({ calls: [{ name: 'done', args: { summary: lie, actions_claimed } }] });
+  ollama.claimRequests.length = 0;
+  ollama.script([said([{ type: 'close_tabs' }]), said([])]);
+  await run(panel, 'أغلق التبويبات التي فتحتها');
+  await expect(panel.getByTestId('result-card').last()).toContainText('Not confirmed by WebHand');
+  expect(ollama.claimRequests).toHaveLength(1); // only for the empty list
+  expect(agentPages(context)).toHaveLength(2);
+
+  // The truth, in Arabic, is accepted.
+  ollama.script([{ calls: [{ name: 'tabs_close_all_opened' }] }, { calls: [{ name: 'done', args: { summary: lie, actions_claimed: [{ type: 'close_tabs', count: 2 }] } }] }]);
+  await run(panel, 'أغلق التبويبات التي فتحتها');
   await expect(panel.getByTestId('result-card').last()).not.toContainText('Not confirmed');
   expect(agentPages(context)).toHaveLength(0);
 });

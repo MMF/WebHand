@@ -2,7 +2,8 @@
  * Checks what the model says it did against what its tool calls did in this task. A model
  * once answered "All the tabs I opened have already been closed" with 25 of them open.
  *
- * English phrasing only, and deliberately narrow: statements about the agent's own actions
+ * An extra layer on top of claims.ts, which works in any language. English phrasing only, and
+ * deliberately narrow: statements about the agent's own actions
  * on tabs, files and messages, not facts it read on a page ("the file was created in May").
  */
 export interface Evidence {
@@ -12,18 +13,32 @@ export interface Evidence {
   tabsListed: boolean;
   /** A tool that can create, send or change something ran and had an effect. */
   acted: boolean;
+  /** Tabs that opened during this task's calls. */
+  tabsOpened: number;
+  /** Successful calls per tool, without those that changed nothing. */
+  tools: Record<string, number>;
+  /** What actions typed and what their results showed: where a claimed name must appear. */
+  seen: string;
 }
 
-export const noEvidence = (): Evidence => ({ tabsClosed: 0, tabsListed: false, acted: false });
+export const noEvidence = (): Evidence => ({ tabsClosed: 0, tabsListed: false, acted: false, tabsOpened: 0, tools: {}, seen: '' });
 
 /** Tools whose success can back up "created", "sent", "uploaded"… */
 const EFFECT_TOOLS = new Set(['click', 'type', 'key_press', 'form_input', 'drag', 'upload_file', 'handle_dialog', 'download', 'run_js', 'record_gif', 'tabs_create']);
 
+/** Their success says nothing about the user's task. */
+const SILENT = new Set(['done', 'notes', 'more_tools', 'update_plan', 'ask_user']);
+
 /** Add what one successful tool result proves. */
-export function addEvidence(ev: Evidence, tool: string, result: { changed?: boolean; closedTabs?: number }): void {
+export function addEvidence(ev: Evidence, tool: string, result: { changed?: boolean; closedTabs?: number; content?: string }, call: { args?: Record<string, unknown>; openedTabs?: number } = {}): void {
   ev.tabsClosed += result.closedTabs ?? 0;
   if (tool === 'tabs_list' || tool === 'tabs_close_all_opened') ev.tabsListed = true;
-  if (EFFECT_TOOLS.has(tool) && result.changed !== false) ev.acted = true;
+  ev.tabsOpened += call.openedTabs ?? 0;
+  if (result.changed === false || SILENT.has(tool)) return;
+  ev.tools[tool] = (ev.tools[tool] ?? 0) + 1;
+  if (!EFFECT_TOOLS.has(tool)) return;
+  ev.acted = true;
+  ev.seen = `${ev.seen}\n${JSON.stringify(call.args ?? {})}\n${result.content ?? ''}`.slice(-60_000);
 }
 
 export interface OpenTabs {

@@ -44,7 +44,7 @@ describe('claims about files and messages', () => {
     expect(e.acted).toBe(false);
     addEvidence(e, 'click', { changed: true });
     addEvidence(e, 'tabs_close', { changed: true, closedTabs: 1 });
-    expect(e).toEqual({ acted: true, tabsClosed: 1, tabsListed: false });
+    expect(e).toMatchObject({ acted: true, tabsClosed: 1, tabsListed: false, tools: { scroll: 1, click: 1, tabs_close: 1 } });
   });
 });
 

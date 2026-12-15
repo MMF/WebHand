@@ -62,11 +62,12 @@ function check(schema: JSONSchema, v: unknown, path: string, errors: string[]): 
       return v;
     }
     case 'array': {
-      if (!Array.isArray(v)) {
+      const list = typeof v === 'string' ? safeParse(v) : v;
+      if (!Array.isArray(list)) {
         errors.push(`${at}: expected an array`);
         return v;
       }
-      return v.map((item, i) => check(schema.items, item, `${at}[${i}]`, errors));
+      return list.map((item, i) => check(schema.items, item, `${at}[${i}]`, errors));
     }
     case 'object': {
       // Models sometimes send "{}" or null when there are no arguments.
