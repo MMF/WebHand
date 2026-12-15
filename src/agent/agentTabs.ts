@@ -1,3 +1,4 @@
+import { CdpSession } from '../background/cdp';
 import { createActionDriver, type ActionDriver, type DriverOptions, type OpenedTab } from '../background/actions';
 import { markAgentTab } from '../background/agentMarker';
 import { createPageDriver } from '../background/page';
@@ -155,6 +156,13 @@ export class AgentTabSet implements AgentTabs {
     for (const [id, d] of this.drivers) {
       await d.act.hideCursor().catch(() => {});
       await d.page.clearHighlight().catch(() => {});
+      // resize_window lasts for the task only.
+      const s = CdpSession.get(id);
+      if (s.emulating && s.attached) {
+        await s.send('Emulation.clearDeviceMetricsOverride').catch(() => {});
+        await s.send('Emulation.setTouchEmulationEnabled', { enabled: false }).catch(() => {});
+        s.emulating = false;
+      }
       if (this.marked.has(id)) await markAgentTab(id, false);
       await d.act.dispose().catch(() => {});
     }

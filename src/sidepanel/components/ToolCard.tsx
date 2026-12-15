@@ -195,6 +195,14 @@ export function ToolCard({ tool, onAnswer, onUserAnswer }: { tool: ToolCallView 
           )}
         </div>
       </details>
+      {tool.file && (
+        <div className="mb-1.5 flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 p-2 text-xs dark:border-indigo-900 dark:bg-indigo-950/40" data-testid="tool-file">
+          {tool.file.dataUrl.startsWith('data:image/') && <img src={tool.file.dataUrl} alt="Recording preview" className="h-14 rounded border border-indigo-200 dark:border-indigo-800" />}
+          <a href={tool.file.dataUrl} download={tool.file.name} className="font-medium text-indigo-700 hover:underline dark:text-indigo-300">
+            ⬇ Download {tool.file.name}
+          </a>
+        </div>
+      )}
       {tool.note && tool.status !== 'awaiting-approval' && <div className="-mt-1 mb-1 pl-2.5 text-[11px] text-zinc-500" data-testid="tool-note">{tool.note}</div>}
       {tool.status === 'awaiting-approval' && <ApprovalPanel tool={tool} onAnswer={onAnswer} />}
       {tool.status === 'awaiting-user' && <QuestionPanel tool={tool} onUserAnswer={onUserAnswer} />}

@@ -42,6 +42,9 @@ export default defineManifest({
     'contextMenus',
     'alarms',
     'notifications',
+    // Phase 7: download tool, MCP bridge (native messaging host).
+    'downloads',
+    'nativeMessaging',
   ],
   host_permissions: ['<all_urls>'],
   content_scripts: [

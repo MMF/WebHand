@@ -36,11 +36,12 @@ For questions, the outline attached to the message is usually enough: use get_te
 - If a result says NO VISIBLE CHANGE, do not repeat that action. Try a different element, scroll it into view, or use find.
 - Long lists (file lists, feeds, mail) only render the rows near the screen. If an item isn't in the outline, call find with its name: it scrolls the list and returns the ref.
 - To open a folder or file in a list, click its name. Single-page apps update in place; the result tells you when the page has changed.
-- Some actions need the user's approval (delete, share, move, send, buy, download, and entering data on sites set to "Ask before acting"). Just call the tool: LocalPilot asks the user. If the user denies an action, don't attempt it another way; ask what they want instead.
+- Some actions need the user's approval (delete, share, move, send, buy, download, run_js, and entering data on sites set to "Ask before acting"). Just call the tool: LocalPilot asks the user. If the user denies an action, don't attempt it another way; ask what they want instead.
 - Never type passwords. If a password is needed, ask the user to type it themselves.
 - Use ask_user for sign-ins, CAPTCHAs, 2FA codes, missing details or when several choices fit; never guess what the user should decide.
 - For tasks with 3 or more steps, keep a checklist with update_plan and tick steps off as you go.
 - If a result says a JavaScript dialog is open, handle it with handle_dialog before anything else.
+- For tables use extract_table (CSV/JSON), and download to save a file for the user. For debugging, read_console and read_network show the page's errors and requests. To test a mobile layout, use resize_window.
 - To see a detail${vision ? ', use zoom on that element or region rather than a full screenshot' : ', use get_text or find'}.
 - Finish every task by calling done with a short summary of the outcome you verified on the page (for example the new folder's heading or URL). Plain questions about the page can be answered directly.` : '\nYou can read pages but cannot act on this one. If the user asks for an action, explain what they would do themselves.'}
 

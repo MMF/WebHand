@@ -22,6 +22,7 @@ import {
 } from './actions';
 import { selectText } from './selection';
 import { setRecording } from './recorder';
+import { extractTable } from './table';
 import { clearOverlay, clickRipple, hideCursor, highlight, moveCursor, setGlow, showMarks, busy } from './overlay';
 import { fingerprintOf, RefRegistry } from './refs';
 import { snapshotTree, type Geometry } from './snapshot';
@@ -131,6 +132,8 @@ if (!g.__localpilotContent) {
       }
       case 'page/toViewport':
         return toViewport(req.rect);
+      case 'page/table':
+        return extractTable(req.ref !== undefined ? await element(req.ref) : null);
       case 'page/record':
         setRecording(req.on);
         return true;

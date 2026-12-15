@@ -12,9 +12,12 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "npm run build && playwright test",
-    "gen-key": "node scripts/gen-key.mjs"
+    "gen-key": "node scripts/gen-key.mjs",
+    "mcp:install": "node mcp/install.mjs",
+    "mcp:server": "node mcp/server.mjs"
   },
   "dependencies": {
+    "gifenc": "^1.0.3",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

@@ -1,6 +1,6 @@
 import { describeChange, type Observed } from '../agent/verify';
 import { LocalPilotError } from '../shared/errors';
-import type { ElementInfo, HitTestResult, PageSnapshot, PageState, Point } from '../shared/pageProtocol';
+import type { ElementInfo, HitTestResult, PageSnapshot, PageState, Point, TableData } from '../shared/pageProtocol';
 import { CdpSession, type PageDialog } from './cdp';
 import { getShotMapping, imageToPage } from './coords';
 import { parseCombo } from './keys';
@@ -80,6 +80,10 @@ export interface ActionDriver {
   nearbyEditables(ref: number): Promise<string[]>;
   /** Select text in an element (select_text). */
   selectText(ref: number, text?: string): Promise<string>;
+  /** The tab's debugger session (attached), for console/network/run_js/emulation. */
+  devtools(): Promise<CdpSession>;
+  /** Table (or grid) contents as rows of cell text (extract_table). */
+  table(ref?: number): Promise<TableData>;
   /** Hide the visible cursor (end of task). */
   hideCursor(): Promise<void>;
   /** Release the debugger (end of task). */
@@ -438,6 +442,11 @@ export function createActionDriver(tabId: number, opts: DriverOptions): ActionDr
     resolvePoint,
     nearbyEditables: (ref) => send<string[]>({ type: 'page/nearbyEditables', ref }),
     selectText: (ref, text) => send<string>({ type: 'page/selectText', ref, ...(text ? { text } : {}) }),
+    devtools: async () => {
+      await session.attach();
+      return session;
+    },
+    table: (ref) => send<TableData>({ type: 'page/table', ...(ref !== undefined ? { ref } : {}) }),
     hideCursor: async () => {
       await send({ type: 'page/cursor', op: 'hide' }).catch(() => {});
     },

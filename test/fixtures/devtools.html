@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sales dashboard</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 20px; }
+    #layout::after { content: 'desktop layout'; }
+    @media (max-width: 600px) { #layout::after { content: 'mobile layout'; } }
+  </style>
+</head>
+<body>
+  <h1>Sales dashboard</h1>
+  <p id="layout" aria-live="polite"></p>
+  <p>Width: <span id="w"></span></p>
+  <h2>Quarterly sales</h2>
+  <table>
+    <thead><tr><th>Region</th><th>Q1</th><th>Q2</th></tr></thead>
+    <tbody>
+      <tr><td>North</td><td>1,200</td><td>1,350</td></tr>
+      <tr><td>South, coastal</td><td>980</td><td>1,010</td></tr>
+      <tr><td>West</td><td>"Pending"</td><td>1,440</td></tr>
+    </tbody>
+  </table>
+  <h2>Team</h2>
+  <div role="grid" aria-label="Team members">
+    <div role="row"><span role="columnheader">Name</span><span role="columnheader">Role</span></div>
+    <div role="row"><span role="gridcell">Ada</span><span role="gridcell">Lead</span></div>
+  </div>
+  <button type="button" id="load">Load stats</button>
+  <script>
+    const w = () => (document.getElementById('w').textContent = String(innerWidth));
+    w();
+    addEventListener('resize', w);
+    document.getElementById('load').addEventListener('click', async () => {
+      console.warn('Stats cache is stale');
+      const r = await fetch('/api/stats.json');
+      if (!r.ok) console.error('Stats failed with HTTP ' + r.status);
+      setTimeout(() => {
+        throw new Error('Chart render crashed');
+      }, 0);
+    });
+  </script>
+</body>
+</html>

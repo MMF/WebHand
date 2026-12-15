@@ -164,3 +164,27 @@ test('phase 6: read_pdf + Page Q&A mode answers from a PDF', async ({ context, w
   expect(a).toMatch(/310/);
   await panel.getByRole('button', { name: 'Act', exact: true }).click();
 });
+
+test('phase 7: debugging with read_console / read_network finds the 404 and the crash', async ({ context, worker, extensionId }) => {
+  await useProvider(worker, BASE, model);
+  await worker.evaluate(() => chrome.storage.local.set({ sitePermissions: { '127.0.0.1': 'auto' } }));
+  const { panel } = await openPanelFor(context, worker, extensionId, `${fixtures.url}/devtools.html`);
+  const a = await ask(panel, 'Click "Load stats", then use the console and network tools to tell me why the stats are broken.', { screenshot: false });
+  await expect(panel.locator('[data-testid=tool-card][data-tool="read_console"], [data-testid=tool-card][data-tool="read_network"]').first()).toHaveAttribute('data-status', 'done');
+  expect(a).toMatch(/404/);
+});
+
+test('phase 7: extract_table → download asks first, then saves the CSV', async ({ context, worker, extensionId }) => {
+  await useProvider(worker, BASE, model);
+  await worker.evaluate(() => chrome.storage.local.set({ sitePermissions: { '127.0.0.1': 'auto' } }));
+  const { panel } = await openPanelFor(context, worker, extensionId, `${fixtures.url}/devtools.html`);
+  const box = panel.getByRole('textbox', { name: 'Message' });
+  await box.fill('Get the "Quarterly sales" table as CSV and download it as sales.csv.');
+  await box.press('Enter');
+  const approval = panel.getByTestId('approval');
+  await expect(approval).toContainText('sales', { timeout: 200_000 });
+  await approval.getByRole('button', { name: 'Approve' }).click();
+  await expect(panel.getByRole('button', { name: 'Send' })).toBeVisible({ timeout: 200_000 });
+  await expect(panel.locator('[data-testid=tool-card][data-tool="extract_table"]').first()).toHaveAttribute('data-status', 'done');
+  await expect(panel.locator('[data-testid=tool-card][data-tool="download"]').first()).toHaveAttribute('data-status', 'done');
+});

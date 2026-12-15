@@ -15,6 +15,54 @@ export interface PageDialog {
  * (Input.*) and network activity tracking (for "wait until the page settles").
  * Chrome shows a "LocalPilot started debugging this browser" bar while attached.
  */
+export interface ConsoleEntry {
+  level: 'error' | 'warning' | 'info' | 'log' | 'debug';
+  text: string;
+  /** Where it came from: console, exception, network, violation… */
+  source: string;
+  url?: string;
+  line?: number;
+  at: number;
+}
+
+export interface NetworkEntry {
+  url: string;
+  method: string;
+  type: string;
+  at: number;
+  status?: number;
+  mimeType?: string;
+  size?: number;
+  ms?: number;
+  failed?: string;
+}
+
+const MAX_CONSOLE = 500;
+const MAX_NETWORK = 400;
+
+function argText(a: unknown): string {
+  const o = (a ?? {}) as { type?: string; value?: unknown; description?: string; unserializableValue?: string };
+  if (o.value !== undefined) return typeof o.value === 'string' ? o.value : JSON.stringify(o.value);
+  return o.unserializableValue ?? o.description ?? o.type ?? '';
+}
+
+export function consoleEntry(method: string, p: Record<string, unknown>): ConsoleEntry | null {
+  const at = Date.now();
+  if (method === 'Runtime.consoleAPICalled') {
+    const t = String(p.type ?? 'log');
+    const level: ConsoleEntry['level'] = t === 'error' || t === 'assert' ? 'error' : t === 'warning' ? 'warning' : t === 'info' ? 'info' : t === 'debug' ? 'debug' : 'log';
+    const frame = ((p.stackTrace as { callFrames?: { url?: string; lineNumber?: number }[] } | undefined)?.callFrames ?? [])[0];
+    return { level, text: ((p.args as unknown[]) ?? []).map(argText).join(' ').slice(0, 2000), source: 'console', url: frame?.url, line: frame?.lineNumber !== undefined ? frame.lineNumber + 1 : undefined, at };
+  }
+  if (method === 'Runtime.exceptionThrown') {
+    const d = (p.exceptionDetails ?? {}) as { text?: string; url?: string; lineNumber?: number; exception?: { description?: string } };
+    return { level: 'error', text: `${d.exception?.description ?? d.text ?? 'Uncaught exception'}`.slice(0, 2000), source: 'exception', url: d.url, line: d.lineNumber !== undefined ? d.lineNumber + 1 : undefined, at };
+  }
+  const e = (p.entry ?? {}) as { level?: string; text?: string; source?: string; url?: string; lineNumber?: number };
+  const level: ConsoleEntry['level'] = e.level === 'error' ? 'error' : e.level === 'warning' ? 'warning' : e.level === 'verbose' ? 'debug' : 'info';
+  return { level, text: String(e.text ?? '').slice(0, 2000), source: e.source ?? 'browser', url: e.url, line: e.lineNumber, at };
+}
+
 export class CdpSession {
   private static readonly sessions = new Map<number, CdpSession>();
   private static listening = false;
@@ -28,6 +76,12 @@ export class CdpSession {
   dialog: PageDialog | null = null;
   private dialogWaiters = new Set<(d: PageDialog) => void>();
   private dragData: unknown = null;
+  /** resize_window set a device-metrics override: cleared at the end of the task. */
+  emulating = false;
+  /** Console messages and errors since the debugger attached (read_console). */
+  readonly console: ConsoleEntry[] = [];
+  /** Requests since the debugger attached (read_network), newest last. */
+  readonly network = new Map<string, NetworkEntry>();
 
   private constructor(readonly tabId: number) {}
 
@@ -85,6 +139,9 @@ export class CdpSession {
     this.attached = true;
     this.detachReason = undefined;
     await this.send('Network.enable', { maxTotalBufferSize: 1_000_000 }).catch(() => {});
+    // Console + uncaught errors (Runtime) and browser log entries (Log replays what it has).
+    await this.send('Runtime.enable').catch(() => {});
+    await this.send('Log.enable').catch(() => {});
     // Page events report JavaScript dialogs, which would otherwise freeze the agent.
     await this.send('Page.enable').catch(() => {});
   }
@@ -132,8 +189,17 @@ export class CdpSession {
       this.dragData = p.data;
       return;
     }
+    if (method === 'Runtime.consoleAPICalled' || method === 'Runtime.exceptionThrown' || method === 'Log.entryAdded') {
+      const e = consoleEntry(method, p);
+      if (e) {
+        this.console.push(e);
+        if (this.console.length > MAX_CONSOLE) this.console.splice(0, this.console.length - MAX_CONSOLE);
+      }
+      return;
+    }
     const id = typeof p.requestId === 'string' ? p.requestId : undefined;
     if (!id) return;
+    this.recordNetwork(method, id, p);
     if (method === 'Network.requestWillBeSent') {
       // Long-lived channels never "finish": don't wait on them.
       if (p.type !== 'WebSocket' && p.type !== 'EventSource') this.inflight.set(id, Date.now());
@@ -141,6 +207,28 @@ export class CdpSession {
     } else if (method === 'Network.loadingFinished' || method === 'Network.loadingFailed') {
       this.inflight.delete(id);
       this.lastNetwork = Date.now();
+    }
+  }
+
+  private recordNetwork(method: string, id: string, p: Record<string, unknown>): void {
+    if (method === 'Network.requestWillBeSent') {
+      const req = (p.request ?? {}) as { url?: string; method?: string };
+      this.network.set(id, { url: String(req.url ?? ''), method: String(req.method ?? 'GET'), type: String(p.type ?? 'Other'), at: Date.now() });
+      if (this.network.size > MAX_NETWORK) this.network.delete(this.network.keys().next().value as string);
+      return;
+    }
+    const e = this.network.get(id);
+    if (!e) return;
+    if (method === 'Network.responseReceived') {
+      const r = (p.response ?? {}) as { status?: number; mimeType?: string };
+      e.status = r.status;
+      e.mimeType = r.mimeType;
+    } else if (method === 'Network.loadingFinished') {
+      e.size = typeof p.encodedDataLength === 'number' ? p.encodedDataLength : undefined;
+      e.ms = Date.now() - e.at;
+    } else if (method === 'Network.loadingFailed') {
+      e.failed = String(p.errorText ?? 'failed') + (p.canceled ? ' (canceled)' : '');
+      e.ms = Date.now() - e.at;
     }
   }
 

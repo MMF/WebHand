@@ -10,6 +10,8 @@ import { DataSection } from './sections/DataSection';
 import { RecordingsSection } from './sections/RecordingsSection';
 import { SchedulesSection } from './sections/SchedulesSection';
 import { ShortcutsSection } from './sections/ShortcutsSection';
+import { DeveloperSection } from './sections/DeveloperSection';
+import { BRIDGE_STATUS_KEY } from '../shared/bridgeProtocol';
 import { Card } from './ui';
 
 export function App() {
@@ -18,6 +20,14 @@ export function App() {
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [highlight, setHighlight] = useState(location.hash.slice(1));
   const [justSaved, setJustSaved] = useState(false);
+  const [bridgeStatus, setBridgeStatus] = useState<string | null>(null);
+  useEffect(() => {
+    const read = () => void chrome.storage.session.get(BRIDGE_STATUS_KEY).then((r) => setBridgeStatus((r[BRIDGE_STATUS_KEY] as string | undefined) ?? null));
+    read();
+    const on = (changes: Record<string, chrome.storage.StorageChange>, area: string) => area === 'session' && BRIDGE_STATUS_KEY in changes && read();
+    chrome.storage.onChanged.addListener(on);
+    return () => chrome.storage.onChanged.removeListener(on);
+  }, []);
 
   useEffect(() => {
     void getSettings().then((s) => {
@@ -95,6 +105,9 @@ export function App() {
         </Card>
         <Card id="schedules" title="Scheduled tasks">
           <SchedulesSection />
+        </Card>
+        <Card id="developer" title="Developer tools">
+          <DeveloperSection draft={draft} bridgeStatus={bridgeStatus} onChange={(patch) => setDraft({ ...draft, ...patch })} />
         </Card>
         <Card id="data" title="Your data">
           <DataSection />

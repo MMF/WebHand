@@ -120,6 +120,8 @@ export type ContentRequest =
   | { type: 'page/toViewport'; rect: Rect }
   /** Editable fields nearest to a ref. */
   | { type: 'page/nearbyEditables'; ref: number }
+  /** A table/grid's cells (extract_table): by ref, or the biggest table on the page. */
+  | { type: 'page/table'; ref?: number }
   /** Workflow recording on/off in this document. */
   | { type: 'page/record'; on: boolean }
   /** Select an element's text (or the first match of `text` inside it); returns what was selected. */
@@ -141,3 +143,13 @@ export type ContentRequest =
   | { type: 'page/waitFor'; text?: string; selector?: string; timeoutMs: number };
 
 export type ContentResponse<T = unknown> = { ok: true; value: T } | { ok: false; error: string };
+
+export interface TableData {
+  /** Caption, aria-label or nearby heading. */
+  name: string;
+  rows: string[][];
+  /** First row is a header row. */
+  header: boolean;
+  /** Other tables on the page (for the model to pick by ref). */
+  others: number;
+}

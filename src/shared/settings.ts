@@ -37,6 +37,10 @@ export interface Settings {
   /** Show the agent's animated cursor on the page. */
   showCursor: boolean;
   cursorSpeed: CursorSpeed;
+  /** run_js: off by default; even when on, every run asks first. */
+  allowRunJs: boolean;
+  /** Let MCP clients (Claude Code…) drive the browser through the native-messaging bridge. */
+  mcpBridge: boolean;
 }
 
 export type CursorSpeed = 'slow' | 'normal' | 'fast';
@@ -62,6 +66,8 @@ export const DEFAULT_SETTINGS: Settings = {
   pageContextChars: 8000,
   showCursor: true,
   cursorSpeed: 'normal',
+  allowRunJs: false,
+  mcpBridge: false,
 };
 
 const KEY = 'settings';

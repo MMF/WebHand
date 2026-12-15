@@ -3,6 +3,7 @@ import type { ThinkValue } from '../providers/think';
 import type { ChatMessage, ChatStats, ModelInfo, Provider, ToolCall } from '../providers/types';
 import { AgentTabSet } from './agentTabs';
 import { CreationGuard } from './creationGuard';
+import { GifRecorder } from '../background/gifRecorder';
 import { acceptsImages, createLooker, type Looker } from './vision';
 import { CURSOR_MS } from '../shared/settings';
 import { waitForApproval } from '../background/approvals';
@@ -15,7 +16,7 @@ import type { PageSnapshot } from '../shared/pageProtocol';
 import { getSiteMode, siteKey } from '../shared/permissions';
 import { getSettings, type Settings } from '../shared/settings';
 import { validateArgs } from '../shared/validate';
-import { ACTION_TOOLS, QA_TOOLS, TOOLS, toolSpecs } from '../tools/registry';
+import { ACTION_TOOLS, OPT_IN_TOOLS, QA_TOOLS, TOOLS, toolSpecs } from '../tools/registry';
 import type { Tool } from '../tools/types';
 import { wrapUntrusted } from '../shared/untrusted';
 import { waitForUserAnswer } from '../background/approvals';
@@ -60,6 +61,15 @@ async function modelInfo(provider: Provider, model: string): Promise<ModelInfo> 
   const info = await provider.describeModel(model, AbortSignal.timeout(10_000)).catch((): ModelInfo => ({ id: model }));
   modelCache.set(key, { info, at: Date.now() });
   return info;
+}
+
+/** Short args for a GIF caption, e.g. `ref=12 text="Grace"`. */
+function briefArgs(args: Record<string, unknown>): string {
+  return Object.entries(args)
+    .filter(([k]) => k !== 'reason')
+    .map(([k, v]) => `${k}=${typeof v === 'string' ? JSON.stringify(v.length > 30 ? `${v.slice(0, 30)}…` : v) : JSON.stringify(v)}`)
+    .join(' ')
+    .slice(0, 70);
 }
 
 /** The notes scratchpad rides on the newest message (request copy only), so trimming never loses it. */
@@ -173,7 +183,8 @@ async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSi
     provider,
     vision,
     look,
-    tools: input.mode === 'ask' ? QA_TOOLS : TOOLS,
+    // run_js only exists when turned on in options (and then asks every time).
+    tools: input.mode === 'ask' ? QA_TOOLS : settings.allowRunJs ? TOOLS : TOOLS.filter((t) => !OPT_IN_TOOLS.has(t.name)),
     // Known capabilities without "tools" → JSON fallback. Unknown → try native, fall back if refused.
     fallback: Boolean(info.capabilities && !info.capabilities.includes('tools')),
     tabs:
@@ -301,6 +312,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
   let grant: Grant | null = null;
   const creations = new CreationGuard();
   const notes: string[] = state.notes ?? [];
+  const gif = new GifRecorder();
 
   const persist = () =>
     taskStore.save({
@@ -488,7 +500,9 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
         code: 'UNKNOWN',
         message: qa
           ? `"${call.name}" is not available: the user chose Page Q&A mode (answer questions, take no actions). Answer from the page, or tell the user to switch to Act mode.`
-          : `Unknown tool "${call.name}". Available: ${env.tools.map((t) => t.name).join(', ')}.`,
+          : OPT_IN_TOOLS.has(call.name)
+            ? `${call.name} is turned off in LocalPilot options. Do it with the other tools, or tell the user it needs ${call.name}.`
+            : `Unknown tool "${call.name}". Available: ${env.tools.map((t) => t.name).join(', ')}.`,
       });
     }
     const args = validateArgs(tool.schema, call.arguments);
@@ -505,6 +519,13 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
       act,
       tabs,
       unattended: input.unattended === true,
+      gif: {
+        start: async () => {
+          gif.start();
+          await gif.frame(tabs.current, 'Start', 800);
+        },
+        stop: (filename) => gif.stop(filename),
+      },
       async llm({ system, user, format }) {
         let text = '';
         for await (const chunk of provider.chat({
@@ -622,9 +643,12 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
 
     // ── Execute ──
     let result: ToolResult;
+    const stepNo = state.step + 1;
+    if (gif.active && isAction) await gif.frame(tabs.current, `Step ${stepNo}: ${call.name} ${briefArgs(call.arguments)}`, 700);
     try {
       if (signal.aborted) throw stoppedError();
       result = await tool.execute(args.value, ctx);
+      if (gif.active && isAction) await gif.frame(tabs.current, `Step ${stepNo}: ${result.ok ? (result.summary ?? 'done') : `failed: ${result.error.message}`}`, 1200);
     } catch (err) {
       const e = toLPError(err);
       if (e.code === 'ABORTED' || signal.aborted) {
@@ -648,6 +672,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
         summary: result.summary,
         content: shorten(result.content),
         thumb: result.thumb ? toDataUrl(result.thumb) : undefined,
+        ...(result.file ? { file: result.file } : {}),
       },
     });
     return result;

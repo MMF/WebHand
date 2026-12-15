@@ -12,6 +12,13 @@ import updatePlan from './updatePlan';
 import uploadFile from './uploadFile';
 import zoom from './zoom';
 import look from './look';
+import download from './download';
+import extractTable from './extractTable';
+import readConsole from './readConsole';
+import readNetwork from './readNetwork';
+import recordGif from './recordGif';
+import resizeWindow from './resizeWindow';
+import runJs from './runJs';
 import bookmarks from './bookmarks';
 import clipboardWrite from './clipboardWrite';
 import extractData from './extractData';
@@ -34,13 +41,15 @@ import type { Tool } from './types';
 import wait from './wait';
 
 /** Tools that only look. */
-export const READ_TOOLS: readonly Tool[] = [readPage, getText, find, screenshot, zoom, look, extractData, readPdf, searchHistory, bookmarks];
+export const READ_TOOLS: readonly Tool[] = [readPage, getText, find, screenshot, zoom, look, extractData, extractTable, readPdf, searchHistory, bookmarks, readConsole, readNetwork];
 /** Tools that act on the page. */
-export const ACTION_TOOLS: readonly Tool[] = [click, typeText, keyPress, formInput, scroll, hover, drag, uploadFile, handleDialog, navigate, reload, wait, selectText, clipboardWrite];
+export const ACTION_TOOLS: readonly Tool[] = [click, typeText, keyPress, formInput, scroll, hover, drag, uploadFile, handleDialog, navigate, reload, wait, selectText, clipboardWrite, download, resizeWindow, runJs];
+/** Tools that exist only when the user turned them on in options. */
+export const OPT_IN_TOOLS: ReadonlySet<string> = new Set(['run_js']);
 /** Moving between the agent's own tabs. */
 export const TAB_TOOLS: readonly Tool[] = [tabsList, switchTab, tabsCreate, tabsClose];
 /** Talking to the user and finishing. */
-export const TASK_TOOLS: readonly Tool[] = [askUser, updatePlan, notes, done];
+export const TASK_TOOLS: readonly Tool[] = [askUser, updatePlan, notes, recordGif, done];
 
 /** Every tool, in the order they're described to the model. */
 export const TOOLS: readonly Tool[] = [...READ_TOOLS, ...ACTION_TOOLS, ...TAB_TOOLS, ...TASK_TOOLS];

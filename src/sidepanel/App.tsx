@@ -78,7 +78,8 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [model, sendText],
   );
-  useCompose(onCompose);
+  // Wait for settings: a panel opened by the menu gets the request before they load.
+  useCompose(onCompose, settings !== null && settings !== undefined);
 
   // Follow the stream unless the user scrolled up to read.
   useEffect(() => {

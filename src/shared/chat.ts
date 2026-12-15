@@ -84,6 +84,8 @@ export interface ToolCallView {
   content?: string;
   error?: LPError;
   thumb?: string;
+  /** A file for the user (record_gif's GIF). */
+  file?: { name: string; dataUrl: string };
 }
 
 export type MessagePart =

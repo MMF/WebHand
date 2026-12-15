@@ -4,6 +4,7 @@ import { CHAT_PORT, isRpcRequest, type RpcRequest, type RpcResponse, type Worker
 import { getSettings } from '../shared/settings';
 import { handleChatPort, stopAll } from './chatSession';
 import './contextMenu';
+import { stopBridge } from './mcpBridge';
 import { recordStep } from './recorder';
 import { runSchedule } from './scheduler';
 import type { RecordedStep } from '../shared/recordings';
@@ -28,6 +29,7 @@ chrome.runtime.onConnect.addListener((port) => {
 /** Kill switch: Alt+Shift+S, or the Stop button on the page's glow. */
 function killSwitch(): void {
   stopAll();
+  stopBridge();
   const msg: WorkerToPanel = { type: 'killed' };
   for (const p of panelPorts) p.postMessage(msg);
 }

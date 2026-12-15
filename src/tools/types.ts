@@ -65,6 +65,8 @@ export type ToolResult =
       changed?: boolean;
       /** Structured payload for the UI (e.g. extract_table rows). Not sent to the model. */
       data?: unknown;
+      /** A file for the user to download from the card (record_gif). */
+      file?: { name: string; dataUrl: string };
       /** What showed the action worked (new tab, new items…), for the creation guard. */
       evidence?: string;
       /** done: the task is finished; end the loop. */
@@ -130,6 +132,8 @@ export interface ToolContext {
   tabs: AgentTabs;
   /** One-shot model call (no tools), e.g. extract_data. format = JSON Schema for structured output. */
   llm(req: { system: string; user: string; format?: Record<string, unknown> }): Promise<string>;
+  /** record_gif: frames before/after each action while recording. */
+  gif: { start(): Promise<void>; stop(filename?: string): Promise<{ name: string; dataUrl: string; frames: number; bytes: number } | null> };
   /** A scheduled run: nobody can approve or answer. */
   unattended: boolean;
   /** The notes tool's scratchpad for this task. */

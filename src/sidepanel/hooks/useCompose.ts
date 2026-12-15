@@ -3,8 +3,9 @@ import { COMPOSE_KEY, type ComposeRequest } from '../../background/contextMenu';
 import { targetWindowId } from '../targetWindow';
 
 /** Prompts handed over by the right-click menu (for this panel's window), consumed once. */
-export function useCompose(onCompose: (req: ComposeRequest) => void): void {
+export function useCompose(onCompose: (req: ComposeRequest) => void, ready: boolean): void {
   useEffect(() => {
+    if (!ready) return;
     let windowId: number | undefined;
     const take = async (req: ComposeRequest | undefined) => {
       if (!req || Date.now() - req.at > 60_000) return;
@@ -19,5 +20,5 @@ export function useCompose(onCompose: (req: ComposeRequest) => void): void {
     };
     chrome.storage.onChanged.addListener(l);
     return () => chrome.storage.onChanged.removeListener(l);
-  }, [onCompose]);
+  }, [onCompose, ready]);
 }

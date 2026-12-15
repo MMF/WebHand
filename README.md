@@ -3,9 +3,12 @@
 A Chrome side-panel browser agent that runs on **your own local models** (Ollama, or any
 OpenAI-compatible server such as LM Studio, llama.cpp or vLLM). No cloud calls, no telemetry.
 
-> **Status: phase 3 of 7.** Chat about the page, or tell it what to do: it clicks, types,
-> scrolls, drags, uploads and navigates with trusted input, waits for the page to settle,
-> checks that each action changed something, and asks before anything risky.
+> **Status: all 7 phases built.** Chat about the page, or tell it what to do: it clicks,
+> types, scrolls, drags, uploads and navigates with trusted input, waits for the page to
+> settle, checks that each action changed something, and asks before anything risky. It
+> also works across tabs, sees screenshots (or has a vision model describe them), runs saved
+> shortcuts, recorded workflows and scheduled tasks, and can be driven by Claude Code or any
+> other MCP client.
 
 ## Install
 
@@ -181,6 +184,57 @@ LM Studio `http://localhost:1234/v1`, llama.cpp `http://localhost:8080/v1` (star
 - **Safety.** Page text reaches the model only inside `<untrusted_page_content>` tags, and the
   system prompt says it is never an instruction. Password values are never read.
 
+## Developer tools (phase 7)
+
+- `read_console` lists console messages, uncaught exceptions and browser log entries (failed
+  loads, for example). It filters by minimum level and a regex.
+- `read_network` lists requests with method, status, type, size and time. It filters by URL
+  regex, status (`404`, `5xx`) or failed only.
+- Both buffers start when LocalPilot attaches its debugger to the tab: at the first action,
+  or the first call to one of these tools. To catch what happens on load, ask it to reload.
+- `extract_table` returns an HTML table or ARIA grid as CSV or JSON (header row as keys).
+  Without a ref it takes the biggest table on the page.
+- `download` saves a URL, or text the agent made (CSV, JSON…), to Downloads. It **always**
+  asks first, even on sites set to "Act without asking".
+- `run_js` is **off by default** (options → Developer tools). When on, **every run asks you
+  first** and shows the code. Results come back as page data, inside untrusted tags.
+- `resize_window` sets the viewport to `mobile` (390×844, touch), `tablet`, `desktop`, or any
+  width×height. It is reset when the task ends.
+- `record_gif` records actions as an animated GIF: `start`, the actions, then `stop`. Each
+  action adds a frame before and after it, captioned with the step. The GIF appears in
+  the panel with a download link.
+
+### MCP bridge: Claude Code (or any MCP client) drives your browser
+
+```
+MCP client ⇄ stdio ⇄ mcp/server.mjs ⇄ private Unix socket (~/.localpilot/bridge.sock, 0600)
+          ⇄ mcp/host.mjs (native messaging host, started by Chrome) ⇄ LocalPilot extension
+```
+
+1. `npm run mcp:install`. This registers the native host for Google Chrome, for this user
+   only. Add `-- --browser chromium|edge|brave|chrome-beta` for other browsers, or
+   `-- --dir <NativeMessagingHosts folder>` for any other place. `--uninstall` removes it.
+2. Options → Developer tools → turn on **MCP bridge**. The status line should say
+   "connected".
+3. Add the server to your client. The installer prints the exact command, e.g.
+   `claude mcp add localpilot -- node /path/to/LocalPilot/mcp/server.mjs`.
+
+The client gets the same browser tools: reading, actions, tabs, developer tools, and
+`run_js` only if you turned it on. It does not get the panel-only ones (ask_user, done,
+update_plan, notes, record_gif).
+
+- **Where it works.** Calls start in the active tab of the focused window. They work in a
+  LocalPilot tab group with the glow and badge, and the tab is released after a quiet minute.
+- **Safety.** Site permissions apply ("Blocked" refuses, "Ask before acting" asks). Sensitive
+  actions show a Chrome notification with **Approve once / Deny**; closing it, or waiting 2
+  minutes, denies.
+- **Kill switch.** The Stop button and Alt+Shift+S stop bridge work too.
+- **Local only.** The host and server are plain Node scripts with no dependencies, and
+  nothing leaves this machine.
+- **Windows.** Register the host in the registry (HKCU\Software\Google\Chrome\
+  NativeMessagingHosts\com.localpilot.bridge, pointing at the JSON). The socket becomes a
+  named pipe. This is untested.
+
 ## Architecture
 
 ```
@@ -212,6 +266,8 @@ src/agent/      loop, prompt, risk classifier, verification diff, loop detector,
 src/content/    content script: snapshot, refs (WeakMap + fingerprints), actions
                 (hit-testing, scroll search, form input), overlay + glow
 src/tools/      Tool interface + one file per tool
+src/offscreen/  offscreen document: clipboard writes, pdf.js
+mcp/            MCP stdio server, native messaging host, installer (plain Node)
 src/sidepanel/  chat UI
 src/options/    options page
 test/unit/      Vitest
@@ -241,9 +297,11 @@ OLLAMA_E2E=1 npm run test:e2e -- real-ollama
 That suite checks: page Q&A with real file names, layout description from a screenshot,
 that the image truly reaches the model (it must read text drawn only on a canvas), native
 tool calling, and the phase 3 benchmark: "open the Security folder" on the SharePoint-like
-fixture (virtualized list, SPA navigation).
+fixture (virtualized list, SPA navigation). It also covers the later phases: tabs, vision
+override over /v1, extract_data, read_pdf, debugging with the console and network tools,
+and extract_table → download.
 
-## Known limitations (phase 6)
+## Known limitations
 
 - While the debugger is attached (during a task), Chrome shows its "is debugging this
   browser" bar. If you close that bar or open DevTools on the tab, the agent falls back to
@@ -256,6 +314,12 @@ fixture (virtualized list, SPA navigation).
   or a drop zone.
 - Approval coverage ("this approval also covers its confirmation dialog") is for the very next
   action only, on the same site, and only for targets inside a dialog.
+- Console and network logs only cover the time since LocalPilot attached to the tab (up to
+  500 messages and 400 requests). Response bodies aren't kept.
+- `resize_window` emulates the viewport (like DevTools device mode). The real window keeps
+  its size.
+- MCP bridge approvals are notifications, not the side panel, so a turned-off notification
+  permission for Chrome means every sensitive action is denied.
 - In dual-model mode the vision model's description is only as good as that model. Small
   vision models misread dense UIs, so the agent still prefers refs from the outline.
 - Scheduled tasks run only while Chrome is open (missed runs aren't replayed), and each can
