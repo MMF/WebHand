@@ -33,7 +33,7 @@ test('side panel: streams a reply, then Stop aborts a slow one', async ({ contex
   await page.goto(`chrome-extension://${extensionId}/src/sidepanel/index.html`);
   await expect(page.getByLabel('Model')).toHaveValue('fake-agent:8b');
 
-  const box = page.getByPlaceholder('Ask about this page…');
+  const box = page.getByRole('textbox', { name: 'Message' });
   await box.fill('hello there');
   await box.press('Enter');
   await expect(page.getByText('This reply is streamed.')).toBeVisible();

@@ -2,6 +2,44 @@
 import type { ChatStats } from '../providers/types';
 import type { ThinkValue } from '../providers/think';
 import type { LPError } from './errors';
+import type { ApprovalReason } from '../tools/types';
+
+/** An action waiting for the user's go-ahead. */
+export interface ApprovalPrompt {
+  id: string;
+  reason: ApprovalReason;
+  level: 'change' | 'sensitive';
+  summary: string;
+  site: string;
+  /** "Allow for the rest of this task on <site>" is offered (never for sensitive actions). */
+  allowTask: boolean;
+  /** upload_file: the user picks the file in the panel; Approve sends it. */
+  needsFile?: { hint: string };
+}
+
+export type ApprovalDecision = 'approve' | 'approve-task' | 'deny';
+
+/** A file the user picked in the panel, sent to the page by upload_file. */
+export interface UploadedFile {
+  name: string;
+  type: string;
+  /** Base64 bytes. */
+  data: string;
+  size: number;
+}
+
+/** ask_user: the agent is waiting for the user's answer. */
+export interface UserQuestion {
+  id: string;
+  question: string;
+  options?: string[];
+}
+
+/** update_plan: the model's visible checklist. */
+export interface PlanStep {
+  title: string;
+  status: 'pending' | 'in_progress' | 'done';
+}
 
 /** What was attached to a user message, as shown in its "page context" chip. */
 export interface PageContextView {
@@ -23,7 +61,22 @@ export interface ToolCallView {
   id: string;
   name: string;
   args: Record<string, unknown>;
-  status: 'running' | 'done' | 'error';
+  /**
+   * running → done | error. awaiting-approval → (approved: running) | denied.
+   * stopped: Stop was pressed (note says whether the action had already run).
+   * skipped: queued after a Stop, never ran.
+   */
+  status: 'running' | 'done' | 'error' | 'awaiting-approval' | 'awaiting-user' | 'denied' | 'stopped' | 'skipped';
+  approval?: ApprovalPrompt;
+  question?: UserQuestion;
+  /** The user's answer to ask_user. */
+  answer?: string;
+  /** update_plan checklist. */
+  plan?: PlanStep[];
+  /** done: the task's final summary and result. */
+  final?: { summary: string; result?: string };
+  /** Extra line for the card, e.g. "covered by your approval of Delete". */
+  note?: string;
   summary?: string;
   /** Result text as the model saw it (shortened for display). */
   content?: string;

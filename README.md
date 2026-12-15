@@ -3,10 +3,9 @@
 A Chrome side-panel browser agent that runs on **your own local models** (Ollama, or any
 OpenAI-compatible server such as LM Studio, llama.cpp or vLLM). No cloud calls, no telemetry.
 
-> **Status: phase 2 of 7.** Chat about the current page: every message carries the tab's
-> URL, title and a compact outline; an optional screenshot goes to vision models; the model
-> can call `read_page`, `get_text` and `screenshot` itself. Clicking, typing and navigation
-> (the action agent) arrive in phase 3.
+> **Status: phase 3 of 7.** Chat about the page, or tell it what to do: it clicks, types,
+> scrolls, drags, uploads and navigates with trusted input, waits for the page to settle,
+> checks that each action changed something, and asks before anything risky.
 
 ## Install
 
@@ -70,11 +69,51 @@ LM Studio `http://localhost:1234/v1`, llama.cpp `http://localhost:8080/v1` (star
 - **Screenshot toggle** (camera button). Sends the visible tab in `images` to vision models.
   It switches on by itself for questions about how the page looks ("layout", "colors",
   "how does it look"); click it to override.
-- **Thinking level** (per chat). Options come from the model's `/api/show` `thinking.values`
-  (e.g. Off / Low / … / Max for qwen4). The default comes from the options page (Low).
-- **Tools** the model can call: `read_page` (filter, max_chars), `get_text` (readable main
-  text), `screenshot` (visible, full_page via CDP, one element by ref, or numbered marks).
-  Each call shows as a collapsible card.
+- **Thinking level**, remembered per model. Options come from the model's `/api/show`
+  `thinking.values` (e.g. Off / Low / … / Max for qwen4); the default comes from the options
+  page (Low). High and above show a hint on action tasks, because they make every step slow.
+- **Models without native tool calling** still work: they get a JSON format to write
+  (```` ```json {"tool": "click", "args": {"ref": 12}} ``` ````), parsed tolerantly (other key
+  names, `<tool_call>` tags, trailing commas, single quotes, comments) with one retry on a
+  broken call. The JSON is hidden from the chat.
+- **Tell it what to do** ("open the Security folder", "fill in my name"). Every step shows
+  in the activity log as a card: ✓ done, ✕ failed, ? waiting for you, ⊘ denied, ■ stopped,
+  – not run.
+- **Tools.** Reading: `read_page`, `get_text`, `find` (scrolls long and virtualized lists to
+  reach items), `screenshot`, `zoom` (full-resolution crop of one element or region;
+  cheaper than a screenshot). Acting: `click`, `type`, `key_press`, `form_input`, `scroll`,
+  `hover`, `drag`, `upload_file`, `handle_dialog`, `navigate`, `reload`, `wait`. Task:
+  `ask_user` (question with buttons, for sign-ins, CAPTCHAs, 2FA and ambiguous choices),
+  `update_plan` (checklist at the top of the reply), `done` (ends the task with a result
+  card).
+- **How an action runs:** read the page → act (CDP trusted mouse and keyboard; page events
+  as a fallback if the debugger is refused, and the result says so) → wait until the page
+  settles (load finished, network quiet 500 ms, DOM quiet 500 ms; SPAs included) → read it
+  again → tell the model what changed. If nothing changed, it gets `NO VISIBLE CHANGE` and is
+  told not to repeat itself. A third identical try after no change is blocked (loop detection).
+- **Refs survive re-renders.** Each `[n]` remembers its role and name, so a virtualized row
+  that was re-created keeps its ref. Refs are unique across navigations in a tab, so a ref
+  from an old page can never hit an element on the new one.
+- **JavaScript dialogs** (alert, confirm, prompt, "leave page?") are detected through CDP and
+  reported to the model, which answers them with `handle_dialog`. A dialog never freezes the
+  agent: every page request also times out after 20 s.
+- **Site permissions** (chip at the top of the panel, one click to change; full list in
+  options): *Ask before acting* (default for every new site), *Act without asking*, or
+  *Blocked*. Reading and opening things never ask. Entering or changing data asks in *Ask*
+  mode, with "Allow changes for this task". **Always asked, in every mode:** delete, share,
+  move, sending messages, purchases, payment-form submits, downloads, uploads, and confirms
+  of those. The target is highlighted on the page while you decide. Approving one covers
+  its own confirmation dialog (e.g. "Delete 1 item?" → Delete) for the next few steps, and
+  the card says so. Deny, and the model is told not to retry or work around it.
+- **Passwords are never typed.** The field is highlighted and the agent asks you to type it.
+- **📌 Pin a tab** (button by the tab name above the input). The agent stays on that tab even
+  if you switch tabs; the footer shows its title.
+- **Stop** (or Alt+Shift+S) takes effect before the next step. The log shows what ran,
+  what was stopped mid-way, and what never ran.
+- **Resume.** Tasks are saved after every step. If Chrome suspends the background worker
+  mid-task, a banner offers Resume or Dismiss.
+- While the agent controls a tab, the toolbar badge shows ON and the page gets a purple
+  border glow.
 - **Context window** = the smallest of your `num_ctx` setting, the model's maximum
   (`/api/show`) and what Ollama actually loaded (`/api/ps`). Nothing is keyed on model
   names. Hover the `… ctx` stat for the breakdown. Older tool results and history are
@@ -86,14 +125,14 @@ LM Studio `http://localhost:1234/v1`, llama.cpp `http://localhost:8080/v1` (star
 
 ```
 ┌──────────────── Side panel (React) ────────────────┐      ┌─ Options page (React) ─┐
-│ chat · model picker · Stop · (activity log, later) │      │ provider · models ·    │
+│ chat · activity log · approvals · Stop · pin · site │      │ provider · models ·    │
 └───────────────┬────────────────────────────────────┘      │ setup help             │
                 │ Port "localpilot/chat" (streaming,        └──────────┬─────────────┘
                 │ keeps the worker alive)                              │ runtime messages
 ┌───────────────▼──────────────────────────────────────────────────────▼─────────────┐
 │ Background service worker                                                          │
-│  turn loop (native tool calls) · tools · context budget · screenshots (CDP)        │
-│  kill switch (Alt+Shift+S) · provider clients · (later: actions, tab group, …)     │
+│  agent loop (native tools or JSON fallback) · approvals · loop detection · resume   │
+│  CDP session: trusted input, network idle, dialogs · tools · context budget        │
 └───────────────┬─────────────────────────────────────┬──────────────────────────────┘
                 │ fetch (NDJSON / SSE)                │ chrome.debugger, content script
        ┌────────▼─────────┐                    ┌──────▼──────┐
@@ -106,16 +145,20 @@ Source layout:
 ```
 src/shared/     settings, typed messages, errors, JSON-schema types
 src/providers/  Ollama + OpenAI-compatible clients, stream parsers, error mapping
-src/background/ service worker, page driver, screenshots, CDP helper
-src/agent/      turn loop, system prompt, page context, history, context budget
-src/content/    content script: snapshot, refs (WeakMap), get_text, highlight overlay
+src/background/ service worker, page driver, action driver (settle + verify), CDP
+                session, approvals, key combos
+src/agent/      loop, prompt, risk classifier, verification diff, loop detector, JSON
+                fallback parser, task store (resume), context budget
+src/content/    content script: snapshot, refs (WeakMap + fingerprints), actions
+                (hit-testing, scroll search, form input), overlay + glow
 src/tools/      Tool interface + one file per tool
 src/sidepanel/  chat UI
 src/options/    options page
 test/unit/      Vitest
 test/e2e/       Playwright (loads dist/ unpacked; fake Ollama server, or your real one)
-test/fixtures/  file list, forms/iframe/shadow DOM, checkout, article, canvas; hidden
-                prompt-injection text on purpose
+test/fixtures/  file list, SharePoint-like SPA with a virtualized list, forms/iframe/
+                shadow DOM, dialogs/upload/drag playground, checkout, article, canvas;
+                hidden prompt-injection text on purpose
 ```
 
 ## Testing
@@ -127,7 +170,8 @@ npm run test:e2e   # builds, then runs Playwright against the unpacked extension
 ```
 
 The E2E tests start a small fake Ollama server (`test/e2e/fake-ollama.ts`), so they need
-no real model. To also run against your real Ollama (any installed model with tools;
+no real model. Agent tests script it step by step (`ollama.script([...])`), with refs
+resolved from the outline the extension really sent. To also run against your real Ollama (any installed model with tools;
 pick one with `OLLAMA_E2E_MODEL`):
 
 ```sh
@@ -135,21 +179,25 @@ OLLAMA_E2E=1 npm run test:e2e -- real-ollama
 ```
 
 That suite checks: page Q&A with real file names, layout description from a screenshot,
-that the image truly reaches the model (it must read text drawn only on a canvas), and
-native tool calling.
+that the image truly reaches the model (it must read text drawn only on a canvas), native
+tool calling, and the phase 3 benchmark: "open the Security folder" on the SharePoint-like
+fixture (virtualized list, SPA navigation).
 
-## Known limitations (phase 2)
+## Known limitations (phase 3)
 
-- Read-only: the model can't click, type, scroll or navigate yet (phase 3).
-- Cross-origin iframes are listed but not read. Closed shadow roots are read via
-  `chrome.dom.openOrClosedShadowRoot`.
-- Pages Chrome protects (chrome://, the Web Store) can't be read; the panel says so.
+- While the debugger is attached (during a task), Chrome shows its "is debugging this
+  browser" bar. If you close that bar or open DevTools on the tab, the agent falls back to
+  page events (it says so in the result); hover and drag then need the debugger.
+- Cross-origin iframes are listed but not read or clicked into. Closed shadow roots are read
+  via `chrome.dom.openOrClosedShadowRoot`.
+- Pages Chrome protects (chrome://, the Web Store) can't be read or controlled.
   Local files need "Allow access to file URLs" on chrome://extensions.
-- Full-page screenshots attach the debugger briefly, so Chrome shows its "is debugging
-  this browser" bar for a moment.
+- One tab per task. Tab groups and opening new tabs (`tabs_*`) come in phase 4.
+- Uploads are limited to 25 MB and to pages that take files through an `<input type=file>`
+  or a drop zone.
+- Approval coverage ("this approval also covers its confirmation dialog") lasts for the next
+  3 actions on the same site, and only for targets inside a dialog.
 - Vision is detected from Ollama's capabilities; OpenAI-compatible servers are treated as
   text-only until the phase 5 override.
 - The conversation lives in session storage and is cleared when the browser closes;
   searchable history comes in phase 6.
-- OpenAI-compatible servers don't report model capabilities, so no `tools`/`vision` tags
-  for them.

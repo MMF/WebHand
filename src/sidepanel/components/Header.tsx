@@ -1,5 +1,6 @@
 import type { ModelInfo } from '../../providers/types';
 import { openOptions } from '../../shared/messages';
+import { SITE_MODE_LABELS, type SiteMode } from '../../shared/permissions';
 import { modelLabel } from '../../ui/format';
 
 interface Props {
@@ -9,12 +10,44 @@ interface Props {
   onModel: (id: string) => void;
   onRefresh: () => void;
   onNewChat: () => void;
+  /** Permission mode of the target tab's site (null on non-web pages). */
+  site: { host: string; mode: SiteMode } | null;
+  onSiteMode: (m: SiteMode) => void;
+}
+
+const MODE_STYLE: Record<SiteMode, string> = {
+  ask: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
+  auto: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
+  blocked: 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300',
+};
+const MODE_SHORT: Record<SiteMode, string> = { ask: 'Ask first', auto: 'Auto', blocked: 'Blocked' };
+
+/** One-click site permission: a native select styled as a chip. */
+function SiteChip({ site, onSiteMode }: { site: { host: string; mode: SiteMode }; onSiteMode: (m: SiteMode) => void }) {
+  return (
+    <label className={`relative flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${MODE_STYLE[site.mode]}`} title={`${site.host}: ${SITE_MODE_LABELS[site.mode]}. Delete, share, move, send, buy and download always ask.`}>
+      {MODE_SHORT[site.mode]} ▾
+      <select
+        aria-label={`Site permission for ${site.host}`}
+        data-testid="site-mode"
+        className="absolute inset-0 cursor-pointer opacity-0"
+        value={site.mode}
+        onChange={(e) => onSiteMode(e.target.value as SiteMode)}
+      >
+        {(Object.keys(SITE_MODE_LABELS) as SiteMode[]).map((m) => (
+          <option key={m} value={m}>
+            {SITE_MODE_LABELS[m]} on {site.host}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
 }
 
 const iconBtn =
   'rounded-md p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100';
 
-export function Header({ models, model, loading, onModel, onRefresh, onNewChat }: Props) {
+export function Header({ models, model, loading, onModel, onRefresh, onNewChat, site, onSiteMode }: Props) {
   const known = models.some((m) => m.id === model);
   return (
     <header className="flex items-center gap-1 border-b border-zinc-200 px-2 py-1.5 dark:border-zinc-800">
@@ -33,6 +66,7 @@ export function Header({ models, model, loading, onModel, onRefresh, onNewChat }
           </option>
         ))}
       </select>
+      {site && <SiteChip site={site} onSiteMode={onSiteMode} />}
       <button type="button" className={iconBtn} title="Refresh models" onClick={onRefresh}>
         <svg viewBox="0 0 20 20" className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" strokeWidth="1.8">
           <path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3.2h-3.2" strokeLinecap="round" strokeLinejoin="round" />

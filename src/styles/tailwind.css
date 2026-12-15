@@ -42,7 +42,7 @@ body {
   @apply rounded bg-zinc-100 px-1 py-px font-mono text-[12px] dark:bg-zinc-800;
 }
 .md pre {
-  @apply overflow-x-auto rounded-md bg-zinc-100 p-2 dark:bg-zinc-900;
+  @apply max-w-full overflow-x-auto rounded-md bg-zinc-100 p-2 dark:bg-zinc-900;
 }
 .md pre code {
   @apply bg-transparent p-0;
@@ -51,7 +51,7 @@ body {
   @apply border-l-2 border-zinc-300 pl-3 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400;
 }
 .md table {
-  @apply w-full border-collapse text-[12px];
+  @apply block max-w-full overflow-x-auto border-collapse text-[12px];
 }
 .md th,
 .md td {

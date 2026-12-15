@@ -29,3 +29,10 @@ const VISUAL = new RegExp(
 export function wantsScreenshot(text: string): boolean {
   return VISUAL.test(text);
 }
+
+/** Does this request ask the agent to *do* something on the page (multi-step actions)? */
+const ACTION = /\b(open|click|press|go\s+to|navigate|visit|fill(\s+in|\s+out)?|type|enter|select|choose|check|uncheck|delete|remove|move|rename|share|upload|download|send|reply|submit|sign\s+(in|up)|log\s*in|book|order|buy|add\s+to|create|scroll|search\s+for|sort|filter)\b/i;
+
+export function looksLikeAction(text: string): boolean {
+  return ACTION.test(text);
+}

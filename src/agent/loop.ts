@@ -1,25 +1,35 @@
 import { createProvider } from '../providers';
 import type { ThinkValue } from '../providers/think';
 import type { ChatMessage, ChatStats, ModelInfo, Provider, ToolCall } from '../providers/types';
+import { createActionDriver, type ActionDriver } from '../background/actions';
+import { markAgentTab } from '../background/agentMarker';
+import { waitForApproval } from '../background/approvals';
 import { activeTab, createPageDriver, isRestrictedUrl } from '../background/page';
 import { toDataUrl } from '../background/images';
-import type { PageContextView, ToolCallView } from '../shared/chat';
+import type { ApprovalPrompt, PageContextView, ToolCallView } from '../shared/chat';
 import { LocalPilotError, toLPError, type LPError } from '../shared/errors';
 import type { WorkerToPanel } from '../shared/messages';
 import type { PageSnapshot } from '../shared/pageProtocol';
+import { getSiteMode, siteKey } from '../shared/permissions';
 import { getSettings, type Settings } from '../shared/settings';
 import { validateArgs } from '../shared/validate';
-import { TOOLS, toolByName, toolSpecs } from '../tools/registry';
-import type { PageDriver, ToolContext, ToolImage, ToolResult } from '../tools/types';
+import { ACTION_TOOLS, TOOLS, toolByName, toolSpecs } from '../tools/registry';
+import { waitForUserAnswer } from '../background/approvals';
+import type { ApprovalRequest, PageDriver, ToolContext, ToolImage, ToolResult } from '../tools/types';
 import { effectiveContext, fitToBudget, pageCharsFor, requestNumCtx, type ContextLimits } from './contextBudget';
+import { fallbackInstructions, parseToolCalls } from './fallbackParser';
+import { LoopDetector } from './loopDetector';
 import { composeUserMessage } from './pageContext';
 import { buildSystemPrompt } from './prompt';
+import { taskStore, type TaskState } from './taskStore';
 
 export interface TurnInput {
   requestId: string;
   model: string;
   think?: ThinkValue;
   windowId: number;
+  /** 📌 Pinned tab: work here even if the user switches tabs. Else the active tab. */
+  tabId?: number;
   /** Earlier turns, already compacted (see compactHistory). */
   history: ChatMessage[];
   userText: string;
@@ -40,6 +50,8 @@ async function modelInfo(provider: Provider, model: string): Promise<ModelInfo> 
   return info;
 }
 
+const stoppedError = () => new LocalPilotError({ code: 'ABORTED', message: 'Stopped.' });
+
 /** Gather the page context for this turn. Never throws: failures become a note. */
 async function gatherContext(
   page: PageDriver | null,
@@ -50,6 +62,10 @@ async function gatherContext(
 ): Promise<{ snapshot?: PageSnapshot; image?: ToolImage; view: PageContextView; error?: LPError }> {
   const view: PageContextView = { url: tab?.url ?? '', title: tab?.title ?? '', chars: 0, elements: 0, truncated: false };
   if (!page || !tab) return { view };
+  if ((await getSiteMode(tab.url)) === 'blocked') {
+    const error: LPError = { code: 'PAGE_RESTRICTED', message: `${siteKey(tab.url) ?? 'This site'} is blocked in LocalPilot's site permissions, so the page was not read.` };
+    return { view: { ...view, error }, error };
+  }
   let snapshot: PageSnapshot | undefined;
   let image: ToolImage | undefined;
   let error: LPError | undefined;
@@ -85,6 +101,58 @@ function shorten(s: string, max = 6000): string {
   return s.length > max ? `${s.slice(0, max)}\n… (${s.length - max} more characters)` : s;
 }
 
+async function resolveTab(input: Pick<TurnInput, 'tabId' | 'windowId'>): Promise<(chrome.tabs.Tab & { id: number }) | null> {
+  if (input.tabId !== undefined) {
+    const t = await chrome.tabs.get(input.tabId).catch(() => null);
+    if (!t?.id) throw new LocalPilotError({ code: 'NO_TAB', message: 'The pinned tab was closed. Unpin it (📌) or pin another tab.' });
+    return t as chrome.tabs.Tab & { id: number };
+  }
+  return activeTab(input.windowId).catch(() => null);
+}
+
+interface Env {
+  settings: Settings;
+  provider: Provider;
+  vision: boolean;
+  /** Native tool calling, or JSON-in-text fallback. */
+  fallback: boolean;
+  tabId: number | null;
+  page: PageDriver | null;
+  act: ActionDriver | null;
+  limits: ContextLimits;
+  numCtx: number;
+}
+
+async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSignal): Promise<Env> {
+  const settings = await getSettings();
+  const provider = createProvider(settings.provider);
+  const info = await modelInfo(provider, input.model);
+  const limits: ContextLimits = {
+    setting: settings.numCtx,
+    modelMax: info.contextLength,
+    loaded: await provider.loadedContext?.(input.model, AbortSignal.timeout(3000)),
+  };
+  // Context budget for the action outline: generous, but never more than ~35% of the window.
+  const outlineChars = pageCharsFor(effectiveContext(limits).tokens, settings.pageContextChars);
+  return {
+    settings,
+    provider,
+    vision: info.capabilities?.includes('vision') ?? false,
+    // Known capabilities without "tools" → JSON fallback. Unknown → try native, fall back if refused.
+    fallback: Boolean(info.capabilities && !info.capabilities.includes('tools')),
+    tabId,
+    page: tabId !== null ? createPageDriver(tabId, { maxWidth: settings.screenshotMaxWidth }) : null,
+    act: tabId !== null ? createActionDriver(tabId, { outlineChars, signal }) : null,
+    limits,
+    numCtx: requestNumCtx(limits),
+  };
+}
+
+function systemPrompt(env: Env): string {
+  const base = buildSystemPrompt({ tools: TOOLS, vision: env.vision, canAct: env.tabId !== null });
+  return env.fallback ? `${base}\n\n${fallbackInstructions(TOOLS.map((t) => ({ name: t.name, description: t.description, schema: t.schema })))}` : base;
+}
+
 export async function runTurn(input: TurnInput, signal: AbortSignal, send: Send): Promise<void> {
   const { requestId } = input;
   if (!input.model) {
@@ -94,165 +162,364 @@ export async function runTurn(input: TurnInput, signal: AbortSignal, send: Send)
       help: 'provider',
     });
   }
-  const settings = await getSettings();
-  const provider = createProvider(settings.provider);
-  const info = await modelInfo(provider, input.model);
-  const vision = info.capabilities?.includes('vision') ?? false;
-  // Unknown capabilities (OpenAI-compatible): offer tools and fall back if refused.
-  let tools = info.capabilities && !info.capabilities.includes('tools') ? [] : TOOLS;
-
-  let tab: (chrome.tabs.Tab & { id: number }) | null = null;
-  try {
-    tab = await activeTab(input.windowId);
-  } catch {
-    tab = null;
-  }
-  const page = tab ? createPageDriver(tab, { maxWidth: settings.screenshotMaxWidth }) : null;
-
-  // Context window: smallest of the setting, the model's max and what Ollama loaded.
-  const limits: ContextLimits = {
-    setting: settings.numCtx,
-    modelMax: info.contextLength,
-    loaded: await provider.loadedContext?.(input.model, AbortSignal.timeout(3000)),
-  };
-  let budget = effectiveContext(limits);
-  const numCtx = requestNumCtx(limits);
-
-  const ctxInfo = await gatherContext(page, tab, settings, input.screenshot && vision, pageCharsFor(budget.tokens, settings.pageContextChars));
+  const tab = await resolveTab(input);
+  const env = await createEnv(input, tab?.id ?? null, signal);
+  const budget = effectiveContext(env.limits);
+  const ctxInfo = await gatherContext(env.page, tab, env.settings, input.screenshot && env.vision, pageCharsFor(budget.tokens, env.settings.pageContextChars));
   if (tab) send({ type: 'chat/context', requestId, context: ctxInfo.view });
 
-  const messages: ChatMessage[] = [
-    { role: 'system', content: buildSystemPrompt({ tools, vision, canAct: false }) },
-    ...input.history,
-    {
-      role: 'user',
-      content: composeUserMessage(
-        input.userText,
-        { snapshot: ctxInfo.snapshot, url: tab?.url, title: tab?.title, error: ctxInfo.error?.message },
-        Boolean(ctxInfo.image),
-      ),
-      ...(ctxInfo.image ? { images: [ctxInfo.image.data] } : {}),
-    },
-  ];
+  const state: TaskState = {
+    requestId,
+    input: { ...input, history: [] }, // history lives in `messages`
+    messages: [
+      { role: 'system', content: systemPrompt(env) },
+      ...input.history,
+      {
+        role: 'user',
+        content: composeUserMessage(input.userText, { snapshot: ctxInfo.snapshot, url: tab?.url, title: tab?.title, error: ctxInfo.error?.message }, Boolean(ctxInfo.image)),
+        ...(ctxInfo.image ? { images: [ctxInfo.image.data] } : {}),
+      },
+    ],
+    step: 0,
+    tabId: env.tabId,
+    pageStateIds: [],
+    summaries: [],
+    status: 'running',
+    updatedAt: Date.now(),
+  };
+  await runSteps(state, env, signal, send);
+}
 
+/** Continue a task that was cut off when Chrome suspended the service worker. */
+export async function resumeTask(state: TaskState, signal: AbortSignal, send: Send): Promise<void> {
+  if (state.tabId !== null) {
+    const t = await chrome.tabs.get(state.tabId).catch(() => null);
+    if (!t) throw new LocalPilotError({ code: 'NO_TAB', message: 'The tab this task was working in has been closed, so it cannot resume.' });
+  }
+  const env = await createEnv(state.input, state.tabId, signal);
+  state.messages[0] = { role: 'system', content: systemPrompt(env) };
+  state.messages.push({
+    role: 'user',
+    content: 'LocalPilot was interrupted (the browser suspended it) and has now resumed. Continue the task from where you left off. The page may have changed: call read_page first if you need fresh refs.',
+  });
+  await runSteps(state, env, signal, send);
+}
+
+interface Grant {
+  category: string;
+  site: string;
+  summary: string;
+  remaining: number;
+}
+
+async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: Send): Promise<void> {
+  const { requestId } = state;
+  const { input } = state;
+  const { settings, provider, limits } = env;
+  const messages = state.messages;
+  const summaries = new Map(state.summaries);
+  const loops = new LoopDetector();
+  let budget = effectiveContext(limits);
   const total: ChatStats = { promptTokens: 0, completionTokens: 0, totalMs: 0 };
-  const summaries = new Map<string, string>();
   let trimmed = { compactedToolResults: 0, droppedMessages: 0 };
-  for (let step = 0; step < settings.maxSteps; step++) {
-    if (step > 0 && limits.loaded === undefined) {
-      // The first request loaded the model: now /api/ps knows its real context.
-      limits.loaded = await provider.loadedContext?.(input.model, AbortSignal.timeout(3000));
-      budget = effectiveContext(limits);
-    }
-    const fitted = fitToBudget(messages, budget.tokens, summaries);
-    trimmed = {
-      compactedToolResults: Math.max(trimmed.compactedToolResults, fitted.compactedToolResults),
-      droppedMessages: Math.max(trimmed.droppedMessages, fitted.droppedMessages),
-    };
-    let content = '';
-    const calls: ToolCall[] = [];
-    try {
-      for await (const chunk of provider.chat({
-        model: input.model,
-        messages: fitted.messages,
-        temperature: settings.temperature,
-        numCtx,
-        signal,
-        tools: tools.length ? toolSpecs(tools) : undefined,
-        think: input.think,
-      })) {
-        if (chunk.type === 'content') {
-          content += chunk.text;
-          send({ type: 'chat/delta', requestId, content: chunk.text });
-        } else if (chunk.type === 'thinking') {
-          send({ type: 'chat/delta', requestId, thinking: chunk.text });
-        } else if (chunk.type === 'tool_call') {
-          calls.push(chunk.call);
-        } else {
-          total.promptTokens = chunk.stats.promptTokens ?? total.promptTokens;
-          total.completionTokens = (total.completionTokens ?? 0) + (chunk.stats.completionTokens ?? 0);
-          total.totalMs = (total.totalMs ?? 0) + (chunk.stats.totalMs ?? 0);
-          total.tokensPerSecond = chunk.stats.tokensPerSecond ?? total.tokensPerSecond;
-        }
-      }
-    } catch (err) {
-      if (err instanceof LocalPilotError && err.code === 'NO_TOOL_SUPPORT' && tools.length && step === 0) {
-        tools = [];
-        messages[0] = { role: 'system', content: buildSystemPrompt({ tools, vision, canAct: false }) };
-        step--;
-        continue;
-      }
-      throw err;
-    }
+  let parseRetried = false;
+  let nudged = false;
+  /** Action tools ran in this turn: then the task should end with done. */
+  let acted = false;
+  let controlling = false;
+  /** "Allow for this task" (non-sensitive changes in Ask mode). */
+  let allowChanges = false;
+  /** A sensitive approval also covers its own confirmation dialog for a few actions. */
+  let grant: Grant | null = null;
 
-    if (!calls.length) {
-      if (limits.loaded === undefined) {
-        // The model was loaded by this request: record what Ollama actually allocated.
+  const persist = () =>
+    taskStore.save({ requestId, input, messages, step: state.step, tabId: env.tabId, pageStateIds: state.pageStateIds, summaries: [...summaries] });
+
+  try {
+    await persist();
+    for (; state.step < settings.maxSteps; state.step++) {
+      const step = state.step;
+      if (signal.aborted) throw stoppedError();
+      if (step > 0 && limits.loaded === undefined) {
         limits.loaded = await provider.loadedContext?.(input.model, AbortSignal.timeout(3000));
         budget = effectiveContext(limits);
       }
-      const parts = [`setting ${limits.setting}`, limits.modelMax ? `model max ${limits.modelMax}` : 'model max unknown', limits.loaded ? `loaded ${limits.loaded}` : 'loaded unknown'];
-      const trims = [
-        trimmed.droppedMessages ? `dropped ${trimmed.droppedMessages} old messages` : '',
-        trimmed.compactedToolResults ? `compacted ${trimmed.compactedToolResults} tool results` : '',
-      ].filter(Boolean);
-      total.contextWindow = budget.tokens;
-      total.contextNote = `Context ${budget.tokens} tokens = smallest of ${parts.join(', ')}.${trims.length ? ` To fit: ${trims.join(', ')}.` : ''}`;
-      send({ type: 'chat/done', requestId, stats: total });
-      return;
-    }
+      // Only the newest page outline stays in full: older ones shrink to their summary.
+      const latestPage = state.pageStateIds.at(-1);
+      const compacted = messages.map((m) =>
+        m.toolCallId && m.toolCallId !== latestPage && state.pageStateIds.includes(m.toolCallId) ? { ...m, content: summaries.get(m.toolCallId) ?? m.content } : m,
+      );
+      const fitted = fitToBudget(compacted, budget.tokens, summaries);
+      trimmed = {
+        compactedToolResults: Math.max(trimmed.compactedToolResults, fitted.compactedToolResults),
+        droppedMessages: Math.max(trimmed.droppedMessages, fitted.droppedMessages),
+      };
 
-    messages.push({ role: 'assistant', content, toolCalls: calls });
-    for (const call of calls) {
-      if (signal.aborted) throw new LocalPilotError({ code: 'ABORTED', message: 'Stopped.' });
-      const view: ToolCallView = { id: `${requestId}:${step}:${call.id}`, name: call.name, args: call.arguments, status: 'running' };
-      send({ type: 'chat/tool', requestId, tool: view });
-      const result = await executeTool(call, page, { settings, signal, vision });
-      const done: ToolCallView = result.ok
-        ? {
-            ...view,
-            status: 'done',
-            summary: result.summary,
-            content: shorten(result.content),
-            thumb: result.thumb ? toDataUrl(result.thumb) : undefined,
+      let content = '';
+      let calls: ToolCall[] = [];
+      try {
+        for await (const chunk of provider.chat({
+          model: input.model,
+          messages: fitted.messages,
+          temperature: settings.temperature,
+          numCtx: env.numCtx,
+          signal,
+          tools: env.fallback ? undefined : toolSpecs(TOOLS),
+          think: input.think,
+        })) {
+          if (chunk.type === 'content') {
+            content += chunk.text;
+            // Fallback mode: hold text back until we know which part is a tool call.
+            if (!env.fallback) send({ type: 'chat/delta', requestId, content: chunk.text });
+          } else if (chunk.type === 'thinking') {
+            send({ type: 'chat/delta', requestId, thinking: chunk.text });
+          } else if (chunk.type === 'tool_call') {
+            calls.push(chunk.call);
+          } else {
+            total.promptTokens = chunk.stats.promptTokens ?? total.promptTokens;
+            total.completionTokens = (total.completionTokens ?? 0) + (chunk.stats.completionTokens ?? 0);
+            total.totalMs = (total.totalMs ?? 0) + (chunk.stats.totalMs ?? 0);
+            total.tokensPerSecond = chunk.stats.tokensPerSecond ?? total.tokensPerSecond;
           }
-        : { ...view, status: 'error', error: result.error };
-      if (result.ok && result.summary) summaries.set(call.id, result.summary);
-      send({ type: 'chat/tool', requestId, tool: done });
-      messages.push({
-        role: 'tool',
-        toolName: call.name,
-        toolCallId: call.id,
-        content: result.ok ? result.content : `Error: ${result.error.message}`,
-        ...(result.ok && result.image && vision ? { images: [result.image.data] } : {}),
-      });
+        }
+      } catch (err) {
+        if (err instanceof LocalPilotError && err.code === 'NO_TOOL_SUPPORT' && !env.fallback) {
+          env.fallback = true;
+          messages[0] = { role: 'system', content: systemPrompt(env) };
+          state.step--;
+          continue;
+        }
+        throw err;
+      }
+
+      let fallbackCalls = false;
+      if (!calls.length) {
+        const parsed = parseToolCalls(content, TOOLS.map((t) => t.name));
+        // Native models sometimes write the call as text: accept it when that's all they wrote.
+        if (parsed.calls.length && (env.fallback || parsed.text.length < 200)) {
+          calls = parsed.calls.map((c, i) => ({ id: `fb-${step}-${i}`, name: c.name, arguments: c.arguments }));
+          fallbackCalls = true;
+          if (env.fallback && parsed.text) send({ type: 'chat/delta', requestId, content: `${parsed.text}\n\n` });
+        } else if (env.fallback && parsed.attempted && parsed.error && !parseRetried) {
+          parseRetried = true;
+          messages.push({ role: 'assistant', content });
+          messages.push({ role: 'user', content: `Your tool call could not be used: ${parsed.error}\nReply again with exactly one \`\`\`json block like {"tool": "click", "args": {"ref": 12}}, or answer without a JSON block if you are done.` });
+          continue;
+        } else if (acted && !nudged) {
+          // Tasks end with done (it shows the verified result); nudge once, then accept text.
+          nudged = true;
+          if (env.fallback) send({ type: 'chat/delta', requestId, content: parsed.text || content });
+          messages.push({ role: 'assistant', content });
+          messages.push({ role: 'user', content: 'If the task is complete, call done with a summary of the verified outcome. If you need something from the user, call ask_user. Otherwise continue with the next action.' });
+          continue;
+        } else {
+          if (env.fallback) send({ type: 'chat/delta', requestId, content: parsed.text || content });
+          await finish();
+          return;
+        }
+      }
+
+      messages.push(fallbackCalls ? { role: 'assistant', content } : { role: 'assistant', content, toolCalls: calls });
+      for (let i = 0; i < calls.length; i++) {
+        const call = calls[i] as ToolCall;
+        const viewId = `${requestId}:${step}:${call.id}`;
+        if (signal.aborted) {
+          for (const rest of calls.slice(i)) {
+            send({ type: 'chat/tool', requestId, tool: { id: `${requestId}:${step}:${rest.id}`, name: rest.name, args: rest.arguments, status: 'skipped', note: 'Not run: stopped before this step.' } });
+          }
+          throw stoppedError();
+        }
+        const result = await runCall(call, viewId);
+        if (result.ok && result.final) {
+          messages.push({ role: fallbackCalls ? 'user' : 'tool', toolName: call.name, toolCallId: call.id, content: result.content });
+          for (const rest of calls.slice(i + 1)) {
+            send({ type: 'chat/tool', requestId, tool: { id: `${requestId}:${step}:${rest.id}`, name: rest.name, args: rest.arguments, status: 'skipped', note: 'Not run: the task was already finished.' } });
+          }
+          await finish();
+          return;
+        }
+        const toolMsg: ChatMessage = fallbackCalls
+          ? { role: 'user', toolCallId: call.id, content: `Result of ${call.name}:\n${result.ok ? result.content : `Error: ${result.error.message}`}` }
+          : { role: 'tool', toolName: call.name, toolCallId: call.id, content: result.ok ? result.content : `Error: ${result.error.message}` };
+        if (result.ok && result.image && env.vision) toolMsg.images = [result.image.data];
+        messages.push(toolMsg);
+        if (result.ok) {
+          // Compact form: the observation without the page outline.
+          summaries.set(call.id, result.pageState ? `[Earlier result] ${result.content.split('\n\nPage now')[0]}` : (result.summary ?? ''));
+          if (result.pageState) state.pageStateIds.push(call.id);
+        }
+        if (loops.blocked >= 3) {
+          send({ type: 'chat/delta', requestId, content: '\n\nI stopped because I kept repeating the same action without progress. Could you tell me more about what you want, or do that step yourself?' });
+          await finish();
+          return;
+        }
+        if (signal.aborted) {
+          for (const rest of calls.slice(i + 1)) {
+            send({ type: 'chat/tool', requestId, tool: { id: `${requestId}:${step}:${rest.id}`, name: rest.name, args: rest.arguments, status: 'skipped', note: 'Not run: stopped before this step.' } });
+          }
+          throw stoppedError();
+        }
+      }
+      state.step = step + 1;
+      await persist();
+      state.step = step; // the for-loop increments
     }
+    send({
+      type: 'chat/error',
+      requestId,
+      error: { code: 'UNKNOWN', message: `Stopped after ${settings.maxSteps} steps (the max-steps limit in options).` },
+    });
+    await taskStore.clear(requestId);
+  } catch (err) {
+    if (signal.aborted || (err instanceof LocalPilotError && err.code === 'ABORTED')) await taskStore.clear(requestId);
+    throw err;
+  } finally {
+    if (env.tabId !== null) {
+      if (controlling) await markAgentTab(env.tabId, false);
+      await env.page?.clearHighlight().catch(() => {});
+    }
+    await env.act?.dispose().catch(() => {});
   }
-  send({
-    type: 'chat/error',
-    requestId,
-    error: { code: 'UNKNOWN', message: `Stopped after ${settings.maxSteps} steps (the max-steps limit in options).` },
-  });
+
+  async function finish(): Promise<void> {
+    if (limits.loaded === undefined) {
+      // The model was loaded by this request: record what Ollama actually allocated.
+      limits.loaded = await provider.loadedContext?.(input.model, AbortSignal.timeout(3000));
+      budget = effectiveContext(limits);
+    }
+    const parts = [`setting ${limits.setting}`, limits.modelMax ? `model max ${limits.modelMax}` : 'model max unknown', limits.loaded ? `loaded ${limits.loaded}` : 'loaded unknown'];
+    const trims = [
+      trimmed.droppedMessages ? `dropped ${trimmed.droppedMessages} old messages` : '',
+      trimmed.compactedToolResults ? `compacted ${trimmed.compactedToolResults} tool results` : '',
+    ].filter(Boolean);
+    total.contextWindow = budget.tokens;
+    total.contextNote = `Context ${budget.tokens} tokens = smallest of ${parts.join(', ')}.${trims.length ? ` To fit: ${trims.join(', ')}.` : ''}`;
+    await taskStore.clear(requestId);
+    send({ type: 'chat/done', requestId, stats: total });
+  }
+
+  /** Validate → site mode → loop check → approval → execute, reporting each stage to the panel. */
+  async function runCall(call: ToolCall, viewId: string): Promise<ToolResult> {
+    const view: ToolCallView = { id: viewId, name: call.name, args: call.arguments, status: 'running' };
+    const fail = (error: LPError, status: ToolCallView['status'] = 'error', note?: string): ToolResult => {
+      send({ type: 'chat/tool', requestId, tool: { ...view, status, error, note } });
+      return { ok: false, error };
+    };
+    const tool = toolByName(call.name);
+    if (!tool) return fail({ code: 'UNKNOWN', message: `Unknown tool "${call.name}". Available: ${TOOLS.map((t) => t.name).join(', ')}.` });
+    const args = validateArgs(tool.schema, call.arguments);
+    if (!args.ok) return fail({ code: 'UNKNOWN', message: `Invalid arguments for ${call.name}: ${args.errors.join('; ')}` });
+    if (!env.page || !env.act || env.tabId === null) return fail({ code: 'NO_TAB', message: 'There is no tab to work with.' });
+
+    const ctx: ToolContext = {
+      tabId: env.tabId,
+      signal,
+      settings,
+      page: env.page,
+      act: env.act,
+      vision: env.vision,
+      async askUser(question, options) {
+        const q = { id: viewId, question, ...(options?.length ? { options } : {}) };
+        send({ type: 'chat/tool', requestId, tool: { ...view, status: 'awaiting-user', question: q } });
+        const answer = await waitForUserAnswer(viewId, signal);
+        if (answer !== null) {
+          view.answer = answer; // kept on the card's later updates
+          send({ type: 'chat/tool', requestId, tool: { ...view, status: 'running' } });
+        }
+        return answer;
+      },
+    };
+    const isAction = ACTION_TOOLS.includes(tool);
+    if (isAction) acted = true;
+    const tab = await env.page.getTab().catch(() => null);
+    const site = siteKey(tab?.url) ?? '';
+    const mode = await getSiteMode(tab?.url);
+    if (mode === 'blocked' && tool.name !== 'navigate') {
+      return fail({ code: 'PAGE_RESTRICTED', message: `${site || 'This site'} is blocked in LocalPilot's site permissions. Tell the user; do not try to work around it.` });
+    }
+
+    const loopKey = LoopDetector.key(call.name, args.value);
+    const loopMsg = loops.check(loopKey);
+    if (loopMsg) return fail({ code: 'UNKNOWN', message: loopMsg }, 'error', 'Blocked by loop detection');
+
+    send({ type: 'chat/tool', requestId, tool: view });
+    if (isAction && !controlling) {
+      controlling = true;
+      await markAgentTab(env.tabId, true);
+    }
+
+    // ── Approval ──
+    let note: string | undefined;
+    let req: ApprovalRequest | null = null;
+    try {
+      req = typeof tool.requiresApproval === 'function' ? await tool.requiresApproval(args.value, ctx) : tool.requiresApproval ? { reason: 'change', level: 'sensitive', summary: `Run ${tool.name}` } : null;
+    } catch (err) {
+      return fail(toLPError(err));
+    }
+    if (isAction && grant) grant.remaining--;
+    if (grant && grant.remaining < 0) grant = null;
+    if (req) {
+      const covered = grant !== null && grant.site === site && req.dialog !== undefined && (req.level === 'change' || req.reason === grant.category);
+      const needed = !covered && (req.level === 'sensitive' || (mode === 'ask' && !allowChanges));
+      if (covered) note = `Covered by your approval of: ${grant?.summary}`;
+      if (needed) {
+        const approval: ApprovalPrompt = {
+          id: viewId,
+          reason: req.reason,
+          level: req.level,
+          summary: req.summary,
+          site,
+          allowTask: req.level === 'change',
+          ...(req.needsFile ? { needsFile: req.needsFile } : {}),
+        };
+        send({ type: 'chat/tool', requestId, tool: { ...view, status: 'awaiting-approval', approval } });
+        if (req.targetRef !== undefined) await env.page.highlight([req.targetRef], 'Waiting for your approval', 0).catch(() => {});
+        const { decision, file } = await waitForApproval(viewId, signal);
+        if (file) ctx.approvedFile = file;
+        await env.page.clearHighlight().catch(() => {});
+        if (signal.aborted) return fail({ code: 'ABORTED', message: 'Stopped.' }, 'stopped', 'Stopped while waiting for approval: not run.');
+        if (decision === 'deny') {
+          const error: LPError = { code: 'UNKNOWN', message: `The user DENIED this action (${req.summary}). It was not done. Do not retry it or work around it; ask the user what they want instead.` };
+          send({ type: 'chat/tool', requestId, tool: { ...view, status: 'denied', approval, error } });
+          return { ok: false, error };
+        }
+        if (decision === 'approve-task') allowChanges = true;
+        if (req.level === 'sensitive') grant = { category: req.reason, site, summary: req.summary, remaining: 3 };
+        note = decision === 'approve-task' ? `Approved; changes on ${site} allowed for this task` : 'Approved by you';
+        send({ type: 'chat/tool', requestId, tool: { ...view, note } });
+      }
+    }
+
+    // ── Execute ──
+    let result: ToolResult;
+    try {
+      if (signal.aborted) throw stoppedError();
+      result = await tool.execute(args.value, ctx);
+    } catch (err) {
+      const e = toLPError(err);
+      if (e.code === 'ABORTED' || signal.aborted) {
+        const how = tool.name === 'wait' ? 'Stopped while waiting.' : tool.name === 'ask_user' ? 'Stopped while waiting for your answer.' : 'Stopped before this action ran.';
+        return fail({ code: 'ABORTED', message: 'Stopped.' }, 'stopped', how);
+      }
+      result = { ok: false, error: e };
+    }
+    loops.record(loopKey, result.ok ? result.changed : false);
+    if (!result.ok) return fail(result.error, 'error', note);
+    send({
+      type: 'chat/tool',
+      requestId,
+      tool: {
+        ...view,
+        status: signal.aborted ? 'stopped' : 'done',
+        plan: result.plan,
+        final: result.final,
+        note: signal.aborted ? 'This action ran; stopped before the next step.' : note,
+        summary: result.summary,
+        content: shorten(result.content),
+        thumb: result.thumb ? toDataUrl(result.thumb) : undefined,
+      },
+    });
+    return result;
+  }
 }
 
-async function executeTool(
-  call: ToolCall,
-  page: PageDriver | null,
-  base: { settings: Settings; signal: AbortSignal; vision: boolean },
-): Promise<ToolResult> {
-  const tool = toolByName(call.name);
-  if (!tool) {
-    return { ok: false, error: { code: 'UNKNOWN', message: `Unknown tool "${call.name}". Available: ${TOOLS.map((t) => t.name).join(', ')}.` } };
-  }
-  const args = validateArgs(tool.schema, call.arguments);
-  if (!args.ok) {
-    return { ok: false, error: { code: 'UNKNOWN', message: `Invalid arguments for ${call.name}: ${args.errors.join('; ')}` } };
-  }
-  if (!page) return { ok: false, error: { code: 'NO_TAB', message: 'There is no active tab to work with.' } };
-  const ctx: ToolContext = { tabId: page.tab.id, signal: base.signal, settings: base.settings, page, vision: base.vision };
-  try {
-    return await tool.execute(args.value, ctx);
-  } catch (err) {
-    return { ok: false, error: toLPError(err) };
-  }
-}

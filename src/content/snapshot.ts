@@ -1,5 +1,5 @@
 import type { SnapshotOptions } from '../shared/pageProtocol';
-import type { RefRegistry } from './refs';
+import { fingerprintOf, type RefRegistry } from './refs';
 import {
   INLINE_TAGS,
   INTERACTIVE_ROLES,
@@ -23,6 +23,9 @@ export interface Geometry {
   /** Extensions can read closed shadow roots (chrome.dom.openOrClosedShadowRoot). */
   shadowRoot?(el: Element): ShadowRoot | null;
 }
+
+/** Called for every element line emitted (used by find and ref re-binding). */
+export type Visitor = (hit: { el: Element; ref: number; role: string; name: string; line: string }) => void;
 
 export interface TreeResult {
   text: string;
@@ -91,6 +94,7 @@ interface Ctx {
   origin: string;
   /** Offset of the current (i)frame document within the top viewport. */
   offset: { x: number; y: number };
+  visitor?: Visitor;
 }
 
 interface Scope {
@@ -103,9 +107,9 @@ interface Scope {
   inRow: boolean;
 }
 
-export function snapshotTree(doc: Document, options: SnapshotOptions, refs: RefRegistry, geo: Geometry): TreeResult {
+export function snapshotTree(doc: Document, options: SnapshotOptions, refs: RefRegistry, geo: Geometry, visitor?: Visitor): TreeResult {
   const w = new Writer(options.maxChars);
-  const ctx: Ctx = { filter: options.filter, refs, geo, w, origin: safeOrigin(doc), offset: { x: 0, y: 0 } };
+  const ctx: Ctx = { filter: options.filter, refs, geo, w, origin: safeOrigin(doc), offset: { x: 0, y: 0 }, visitor };
   const root = doc.body ?? doc.documentElement;
   refs.beginPass();
   if (root) walkChildren(root, ctx, { depth: 0, text: options.filter === 'all', inInteractive: false, inRow: false });
@@ -210,6 +214,16 @@ function visit(node: Node, ctx: Ctx, scope: Scope): void {
     return;
   }
 
+  // Drag sources (kanban cards, sortable items) need a ref even without an interactive role.
+  if (!interactive && !scope.inInteractive && el.getAttribute('draggable') === 'true') {
+    const r = role ?? 'clickable';
+    const name = accessibleName(el, r) || accessibleName(el, 'clickable');
+    const depth = emit(el, r, name, [...stateOf(el, r), 'draggable'], ctx, scope);
+    walkChildren(el, ctx, { ...scope, depth, text: false, inInteractive: true });
+    if (block) ctx.w.flushText();
+    return;
+  }
+
   const show =
     role !== null &&
     (interactive ||
@@ -244,7 +258,8 @@ function visit(node: Node, ctx: Ctx, scope: Scope): void {
 
 /** Emit one element line; returns the depth for its children. */
 function emit(el: Element, role: string, name: string, states: string[], ctx: Ctx, scope: Scope, link?: HTMLAnchorElement): number {
-  const ref = ctx.refs.refFor(el);
+  // Named elements get a fingerprint so re-rendered copies keep the same ref.
+  const ref = ctx.refs.refFor(el, name ? fingerprintOf(role, name) : undefined);
   let line = `[${ref}] ${role}`;
   if (name) line += ` ${JSON.stringify(truncate(name, MAX_NAME))}`;
   if (states.length) line += ` ${states.join(' ')}`;
@@ -253,6 +268,7 @@ function emit(el: Element, role: string, name: string, states: string[], ctx: Ct
     if (href) line += ` → ${href}`;
   }
   if (isOffscreen(el, ctx)) line += ' (offscreen)';
+  ctx.visitor?.({ el, ref, role, name, line });
   ctx.w.line(scope.depth, line);
   ctx.w.elements++;
   return scope.depth + 1;

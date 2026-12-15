@@ -21,11 +21,28 @@ function ensureLayer(): HTMLElement {
     .tag{position:absolute;top:-2px;left:-2px;transform:translateY(-100%);font:600 11px/1.2 ui-monospace,Menlo,monospace;
       background:#f59e0b;color:#111;padding:1px 4px;border-radius:3px 3px 3px 0;white-space:nowrap}
     .mark .tag{background:#4f46e5;color:#fff;transform:none;border-radius:0 0 3px 0}
-  </style><div id="l"></div>`;
+    #g{position:fixed;inset:0;display:none;box-shadow:inset 0 0 0 3px rgba(79,70,229,.85),inset 0 0 24px 6px rgba(79,70,229,.35);animation:p 2s ease-in-out infinite}
+    #g.on{display:block}
+    #gl{position:fixed;top:6px;right:8px;font:600 11px/1.4 system-ui,sans-serif;background:#4f46e5;color:#fff;padding:2px 8px;border-radius:9px}
+    @keyframes p{50%{box-shadow:inset 0 0 0 3px rgba(79,70,229,.55),inset 0 0 14px 3px rgba(79,70,229,.2)}}
+    @media (prefers-reduced-motion:reduce){#g{animation:none}}
+  </style><div id="g"><span id="gl">LocalPilot is working · Alt+Shift+S to stop</span></div><div id="l"></div>`;
   (document.documentElement ?? document.body).appendChild(host);
   layer = root.getElementById('l');
+  glowEl = root.getElementById('g');
   if (!layer) throw new Error('overlay layer missing');
+  if (glowOn) glowEl?.classList.add('on');
   return layer;
+}
+
+let glowEl: HTMLElement | null = null;
+let glowOn = false;
+
+/** Border glow while the agent controls this tab. */
+export function setGlow(on: boolean): void {
+  glowOn = on;
+  if (on) ensureLayer();
+  glowEl?.classList.toggle('on', on);
 }
 
 function draw(mode: 'highlight' | 'mark'): void {

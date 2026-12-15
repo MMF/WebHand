@@ -1,8 +1,27 @@
-import type { ContentRequest, ContentResponse, PageSnapshot, PageText, Rect } from '../shared/pageProtocol';
-import { clearOverlay, highlight, showMarks } from './overlay';
+import type { ContentRequest, ContentResponse, PageSnapshot, PageState, PageText, Rect } from '../shared/pageProtocol';
+import {
+  clickPoint,
+  domQuiet,
+  elementInfo,
+  find,
+  focusAndSelect,
+  formInput,
+  resolveRef,
+  scrollFallback,
+  scrollables,
+  setFiles,
+  syntheticClick,
+  syntheticKey,
+  syntheticType,
+  valueOf,
+  waitFor,
+  wheelPoint,
+} from './actions';
+import { clearOverlay, highlight, setGlow, showMarks } from './overlay';
 import { RefRegistry } from './refs';
 import { snapshotTree, type Geometry } from './snapshot';
 import { extractText } from './text';
+import { accessibleName, getRole } from './roles';
 
 type LPWindow = typeof globalThis & { __localpilotContent?: true };
 const g = globalThis as LPWindow;
@@ -21,17 +40,27 @@ if (!g.__localpilotContent) {
     shadowRoot: (el) => chrome.dom?.openOrClosedShadowRoot?.(el as HTMLElement) ?? null,
   });
 
-  const element = (ref: number): Element => {
-    const el = refs.get(ref);
-    if (!el) throw new Error(`Element [${ref}] no longer exists on the page. Call read_page again for fresh refs.`);
-    return el;
+  const element = (ref: number) => resolveRef(ref, refs, geometry());
+
+  const focused = (): string => {
+    let a: Element | null = document.activeElement;
+    while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+    if (!a || a === document.body) return '';
+    const role = getRole(a) ?? a.tagName.toLowerCase();
+    return `${role} "${accessibleName(a, role)}"`;
   };
 
-  const handle = (req: ContentRequest): unknown => {
+  const handle = async (req: ContentRequest): Promise<unknown> => {
     switch (req.type) {
       case 'page/ping':
         return { pageId };
+      case 'page/state': {
+        const scroll = [Math.round(scrollY), ...scrollables().slice(0, 2).map((e) => Math.round(e.scrollTop))].join(',');
+        const s: PageState = { url: location.href, title: document.title, focused: focused(), pageId, scroll };
+        return s;
+      }
       case 'page/snapshot': {
+        if (req.options.refBase) refs.ensureBase(req.options.refBase);
         const tree = snapshotTree(document, req.options, refs, geometry());
         const snapshot: PageSnapshot = {
           url: location.href,
@@ -40,6 +69,7 @@ if (!g.__localpilotContent) {
           text: tree.text,
           elements: tree.elements,
           truncated: tree.truncated,
+          maxRef: refs.maxRef(),
           viewport: {
             width: innerWidth,
             height: innerHeight,
@@ -54,9 +84,11 @@ if (!g.__localpilotContent) {
         const out: PageText = { url: location.href, title: document.title, text, truncated };
         return out;
       }
-      case 'page/highlight':
-        highlight(req.refs.map(element), req.label, req.durationMs);
+      case 'page/highlight': {
+        const els = await Promise.all(req.refs.map(element));
+        highlight(els, req.label, req.durationMs);
         return true;
+      }
       case 'page/clearHighlight':
         clearOverlay();
         return true;
@@ -70,27 +102,68 @@ if (!g.__localpilotContent) {
         }
         return true;
       case 'page/rect': {
-        const el = element(req.ref);
+        const el = await element(req.ref);
         el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
         const r = el.getBoundingClientRect();
         const rect: Rect = { x: r.x, y: r.y, width: r.width, height: r.height };
         return { rect, dpr: devicePixelRatio, viewport: { width: innerWidth, height: innerHeight } };
       }
+      case 'page/point':
+        return { ...clickPoint(await element(req.ref)), info: elementInfo(await element(req.ref), req.ref) };
+      case 'page/info':
+        return elementInfo(await element(req.ref), req.ref);
+      case 'page/setFiles':
+        return setFiles(await element(req.ref), req.files);
+      case 'page/glow':
+        setGlow(req.on);
+        return true;
+      case 'page/focusedInfo': {
+        let a: Element | null = document.activeElement;
+        while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+        if (!a || a === document.body || a === document.documentElement) return null;
+        return elementInfo(a, refs.peek(a) ?? 0);
+      }
+      case 'page/focus':
+        return focusAndSelect(await element(req.ref), req.clear);
+      case 'page/value':
+        return valueOf(await element(req.ref));
+      case 'page/formInput':
+        return formInput(await element(req.ref), req.value);
+      case 'page/syntheticClick': {
+        const el = await element(req.ref);
+        syntheticClick(el, clickPoint(el), req.double, req.button);
+        return true;
+      }
+      case 'page/syntheticType':
+        syntheticType(await element(req.ref), req.text);
+        return true;
+      case 'page/syntheticKey':
+        syntheticKey(req.key);
+        return true;
+      case 'page/scrollIntoView': {
+        const el = await element(req.ref);
+        el.scrollIntoView({ block: 'center', behavior: 'instant' });
+        return true;
+      }
+      case 'page/scrollFallback':
+        return scrollFallback(req.dx, req.dy);
+      case 'page/wheelPoint':
+        return wheelPoint();
+      case 'page/find':
+        return find(req.query, refs, geometry(), req.scroll);
+      case 'page/settle':
+        return domQuiet(req.quietMs, req.timeoutMs);
+      case 'page/waitFor':
+        return waitFor(req);
     }
   };
 
   chrome.runtime.onMessage.addListener((msg: ContentRequest, _sender, sendResponse) => {
     if (typeof msg !== 'object' || msg === null || typeof msg.type !== 'string' || !msg.type.startsWith('page/')) return false;
-    let res: ContentResponse;
-    try {
-      res = { ok: true, value: handle(msg) };
-    } catch (err) {
-      res = { ok: false, error: err instanceof Error ? err.message : String(err) };
-    }
-    sendResponse(res);
-    return false;
+    handle(msg).then(
+      (value) => sendResponse({ ok: true, value } satisfies ContentResponse),
+      (err: unknown) => sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) } satisfies ContentResponse),
+    );
+    return true; // async response
   });
-
-  // A bfcache restore keeps the old document and refs: they stay valid. A real navigation
-  // destroys this script and its registry, which invalidates every ref.
 }

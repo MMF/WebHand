@@ -5,6 +5,8 @@ export type SnapshotFilter = 'interactive' | 'all';
 export interface SnapshotOptions {
   filter: SnapshotFilter;
   maxChars: number;
+  /** Set by sendToTab: number new refs above this (unique across a tab's documents). */
+  refBase?: number;
 }
 
 export interface PageSnapshot {
@@ -17,6 +19,8 @@ export interface PageSnapshot {
   /** Element lines emitted, and whether maxChars cut the tree short. */
   elements: number;
   truncated: boolean;
+  /** Highest ref issued in this document so far. */
+  maxRef?: number;
   viewport: { width: number; height: number; scrollY: number; scrollHeight: number };
 }
 
@@ -34,6 +38,45 @@ export interface Rect {
   height: number;
 }
 
+export interface Point {
+  x: number;
+  y: number;
+  /** Set when something else would receive a click at this point (e.g. a cookie banner). */
+  covered?: string;
+}
+
+/** What the approval and permission logic needs to know about an action's target. */
+export interface ElementInfo {
+  ref: number;
+  role: string;
+  name: string;
+  tag: string;
+  inputType?: string;
+  isPassword: boolean;
+  editable: boolean;
+  inForm: boolean;
+  formName?: string;
+  isSubmit: boolean;
+  dialogName?: string;
+  rowName?: string;
+  href?: string;
+  download: boolean;
+  disabled: boolean;
+  pageHasPaymentFields: boolean;
+  url: string;
+  title: string;
+}
+
+/** Cheap page fingerprint for verifying that an action changed something. */
+export interface PageState {
+  url: string;
+  title: string;
+  focused: string;
+  pageId: string;
+  /** Scroll positions of the window and main scroll containers ("0,340"). */
+  scroll: string;
+}
+
 export type ContentRequest =
   | { type: 'page/snapshot'; options: SnapshotOptions }
   | { type: 'page/text'; maxChars: number }
@@ -43,6 +86,25 @@ export type ContentRequest =
   | { type: 'page/marks'; show: boolean }
   /** Scroll a ref into view and return its viewport rect (CSS px) for cropping. */
   | { type: 'page/rect'; ref: number }
-  | { type: 'page/ping' };
+  | { type: 'page/ping' }
+  | { type: 'page/state' }
+  /** Resolve a ref (re-binding / scroll-searching if needed), scroll it into view, return a click point. */
+  | { type: 'page/point'; ref: number }
+  | { type: 'page/info'; ref: number }
+  | { type: 'page/focusedInfo' }
+  | { type: 'page/glow'; on: boolean }
+  | { type: 'page/setFiles'; ref: number; files: { name: string; type: string; data: string }[] }
+  | { type: 'page/focus'; ref: number; clear: boolean }
+  | { type: 'page/value'; ref: number }
+  | { type: 'page/formInput'; ref: number; value: string }
+  | { type: 'page/syntheticClick'; ref: number; double: boolean; button: 'left' | 'right' | 'middle' }
+  | { type: 'page/syntheticType'; ref: number; text: string }
+  | { type: 'page/syntheticKey'; key: string }
+  | { type: 'page/scrollIntoView'; ref: number }
+  | { type: 'page/scrollFallback'; dx: number; dy: number }
+  | { type: 'page/wheelPoint' }
+  | { type: 'page/find'; query: string; scroll: boolean }
+  | { type: 'page/settle'; quietMs: number; timeoutMs: number }
+  | { type: 'page/waitFor'; text?: string; selector?: string; timeoutMs: number };
 
 export type ContentResponse<T = unknown> = { ok: true; value: T } | { ok: false; error: string };

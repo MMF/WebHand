@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { wantsScreenshot } from '../../agent/intent';
+import { looksLikeAction, wantsScreenshot } from '../../agent/intent';
 import { thinkLabel, type ThinkValue } from '../../providers/think';
-import type { ActiveTab } from '../hooks/useActiveTab';
+import type { TabView } from '../hooks/useTargetTab';
 
 interface Props {
   busy: boolean;
   disabled: boolean;
-  tab: ActiveTab | null;
+  tab: TabView | null;
+  /** The tab is pinned (📌): the agent stays on it even when the user switches tabs. */
+  pinned: boolean;
+  onTogglePin: () => void;
   /** The model can see images; otherwise the screenshot toggle is disabled. */
   vision: boolean;
   thinkOptions: ThinkValue[];
@@ -25,7 +28,7 @@ function CameraIcon() {
   );
 }
 
-export function Composer({ busy, disabled, tab, vision, thinkOptions, think, onThink, onSend, onStop }: Props) {
+export function Composer({ busy, disabled, tab, pinned, onTogglePin, vision, thinkOptions, think, onThink, onSend, onStop }: Props) {
   const [text, setText] = useState('');
   const [shot, setShot] = useState(false);
   /** The user switched the toggle by hand: stop auto-switching it for this message. */
@@ -55,6 +58,7 @@ export function Composer({ busy, disabled, tab, vision, thinkOptions, think, onT
     manual.current = false;
   };
 
+  const slowThinking = (think === 'high' || think === 'xhigh' || think === 'max' || think === true) && looksLikeAction(text);
   let host = '';
   try {
     host = tab?.url ? new URL(tab.url).host : '';
@@ -65,19 +69,36 @@ export function Composer({ busy, disabled, tab, vision, thinkOptions, think, onT
   return (
     <div className="border-t border-zinc-200 p-2 dark:border-zinc-800">
       {tab && (
-        <div className="mb-1.5 flex items-center gap-1.5 px-1 text-[11px] text-zinc-500" title={tab.url} data-testid="tab-chip">
+        <div className="mb-1.5 flex min-w-0 items-center gap-1.5 px-1 text-[11px] text-zinc-500" title={tab.url} data-testid="tab-chip">
           {tab.favIconUrl && <img src={tab.favIconUrl} alt="" className="h-3.5 w-3.5" />}
-          <span className="truncate">
-            Page context: <span className="text-zinc-700 dark:text-zinc-300">{tab.title || host}</span>
+          <span className="min-w-0 flex-1 truncate">
+            {pinned ? 'Pinned tab: ' : 'Page context: '}
+            <span className="text-zinc-700 dark:text-zinc-300">{tab.title || host}</span>
           </span>
+          <button
+            type="button"
+            aria-pressed={pinned}
+            aria-label="Pin this tab"
+            title={pinned ? 'Unpin: follow the active tab again' : 'Pin this tab: the agent stays on it even if you switch tabs'}
+            onClick={onTogglePin}
+            className={`shrink-0 rounded px-1 ${pinned ? 'bg-indigo-100 dark:bg-indigo-950' : 'opacity-50 grayscale hover:opacity-100 hover:grayscale-0'}`}
+          >
+            📌
+          </button>
+        </div>
+      )}
+      {slowThinking && (
+        <div className="mb-1.5 px-1 text-[11px] text-amber-700 dark:text-amber-400" data-testid="think-hint">
+          {thinkLabel(think ?? 'high')} is slow for multi-step actions; Low recommended.
         </div>
       )}
       <div className="rounded-xl border border-zinc-300 bg-white px-2.5 py-1.5 focus-within:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-900">
         <textarea
           ref={ref}
           rows={1}
+          aria-label="Message"
           value={text}
-          placeholder={disabled ? 'Connect a model to start…' : 'Ask about this page…'}
+          placeholder={disabled ? 'Connect a model to start…' : 'Ask about this page, or tell me what to do…'}
           className="max-h-40 min-h-[22px] w-full resize-none bg-transparent py-0.5 leading-snug focus:outline-none"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {

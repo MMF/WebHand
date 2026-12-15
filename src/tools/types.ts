@@ -2,6 +2,8 @@ import type { Infer, ObjectSchema } from '../shared/schema';
 import type { LPError } from '../shared/errors';
 import type { PageSnapshot, PageText, SnapshotOptions } from '../shared/pageProtocol';
 import type { Settings } from '../shared/settings';
+import type { ActionDriver } from '../background/actions';
+import type { PlanStep, UploadedFile } from '../shared/chat';
 
 /** Arguments as they arrive from the model, after runtime validation against `schema`. */
 export type ToolArgs = Record<string, unknown>;
@@ -13,16 +15,29 @@ export type ApprovalReason =
   | 'purchase'
   | 'send-message' // sending a message or email
   | 'delete'
+  | 'share'
+  | 'move'
+  | 'change' // entering or changing data on a site in "Ask before acting" mode
   | 'download'
   | 'run-js'
+  | 'upload'
   | 'password'; // never auto-filled: the user types it themselves
 
 export interface ApprovalRequest {
   reason: ApprovalReason;
+  /**
+   * sensitive: always asks, whatever the site mode. change: asks only in "Ask before
+   * acting" mode (and can be allowed for the rest of the task).
+   */
+  level: 'change' | 'sensitive';
   /** Plain-language description of what will happen, shown in the approval card. */
   summary: string;
   /** Element ref to highlight on the page while the user decides. */
   targetRef?: number;
+  /** Name of the dialog the target is in: follow-up confirmations there can be covered. */
+  dialog?: string;
+  /** upload_file: the user must pick the file in the panel. */
+  needsFile?: { hint: string };
 }
 
 export interface ToolImage {
@@ -44,13 +59,25 @@ export type ToolResult =
       image?: ToolImage;
       /** Small preview for the activity card. */
       thumb?: ToolImage;
+      /** Content includes a full page outline; older ones are compacted to `summary`. */
+      pageState?: boolean;
+      /** For verification-aware loop detection: did the page change? */
+      changed?: boolean;
       /** Structured payload for the UI (e.g. extract_table rows). Not sent to the model. */
       data?: unknown;
+      /** done: the task is finished; end the loop. */
+      final?: { summary: string; result?: string };
+      /** update_plan: the new checklist. */
+      plan?: PlanStep[];
     }
   | { ok: false; error: LPError };
 
 export interface ScreenshotOptions {
   fullPage?: boolean;
+  /** Crop to a viewport box (CSS px). */
+  region?: { x: number; y: number; width: number; height: number };
+  /** Keep device-pixel resolution (zoom) instead of downscaling to screenshotMaxWidth. */
+  fullRes?: boolean;
   /** Crop to one element (scrolled into view first). */
   ref?: number;
   /** Draw numbered boxes matching element refs (set-of-marks). */
@@ -68,10 +95,14 @@ export interface ScreenshotResult {
 
 /** Read access to the agent's current tab (content script + screenshots). */
 export interface PageDriver {
-  readonly tab: chrome.tabs.Tab & { id: number };
+  readonly tabId: number;
+  /** Fresh tab info (URL/title change as the agent navigates). */
+  getTab(): Promise<chrome.tabs.Tab & { id: number }>;
   snapshot(options: SnapshotOptions): Promise<PageSnapshot>;
   text(maxChars: number): Promise<PageText>;
-  highlight(refs: number[], label?: string): Promise<void>;
+  /** durationMs 0 = until cleared. */
+  highlight(refs: number[], label?: string, durationMs?: number): Promise<void>;
+  clearHighlight(): Promise<void>;
   screenshot(options: ScreenshotOptions): Promise<ScreenshotResult>;
 }
 
@@ -87,10 +118,14 @@ export interface ToolContext {
   signal: AbortSignal;
   settings: Settings;
   page: PageDriver;
+  /** Trusted input with verification (observe → act → settle → observe). */
+  act: ActionDriver;
+  /** Set by the loop when the user approved with a file (upload_file). */
+  approvedFile?: UploadedFile;
+  /** Ask the user a question in the side panel and wait (ask_user). Null if stopped. */
+  askUser(question: string, options?: string[]): Promise<string | null>;
   /** The model can see images (screenshots go to it, not just to the UI). */
   vision: boolean;
-  // input: InputDriver;        (phase 3) CDP trusted input with content-script fallback
-  // tabs: AgentTabs;           (phase 4) the agent's tab group; rejects foreign tab ids
 }
 
 export interface Tool<A = ToolArgs> {

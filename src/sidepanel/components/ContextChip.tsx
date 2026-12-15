@@ -10,8 +10,8 @@ export function ContextChip({ context }: { context: PageContextView }) {
   }
   const label = context.error && !context.snapshot ? `Page not readable: ${context.error.message}` : `${context.title || host}`;
   return (
-    <details className="mt-1 max-w-[85%] self-end text-[11px] text-zinc-500" data-testid="context-chip">
-      <summary className="flex cursor-pointer items-center justify-end gap-1.5 select-none">
+    <details className="mt-1 max-w-[85%] min-w-0 self-end text-[11px] text-zinc-500 open:w-full open:max-w-full" data-testid="context-chip">
+      <summary className="flex min-w-0 cursor-pointer items-center justify-end gap-1.5 select-none">
         {context.screenshot && <img src={context.screenshot} alt="Screenshot sent" className="h-5 rounded border border-zinc-200 dark:border-zinc-700" />}
         <span className="truncate">
           {context.snapshot !== undefined ? '📄 ' : ''}
@@ -21,7 +21,7 @@ export function ContextChip({ context }: { context: PageContextView }) {
       </summary>
       {context.screenshot && <img src={context.screenshot} alt="" className="mt-1 w-full rounded border border-zinc-200 dark:border-zinc-700" />}
       {context.snapshot && (
-        <pre className="mt-1 max-h-64 overflow-auto rounded bg-zinc-50 p-2 text-left font-mono whitespace-pre-wrap text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+        <pre data-testid="context-outline" className="mt-1 max-h-64 overflow-x-hidden overflow-y-auto rounded bg-zinc-50 p-2 text-left font-mono whitespace-pre-wrap [overflow-wrap:anywhere] text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
           {context.snapshot}
         </pre>
       )}

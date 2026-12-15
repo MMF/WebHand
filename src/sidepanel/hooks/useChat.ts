@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { compactHistory } from '../../agent/history';
 import type { ThinkValue } from '../../providers/think';
-import type { MessagePart, UIMessage } from '../../shared/chat';
+import type { ApprovalDecision, MessagePart, UIMessage, UploadedFile } from '../../shared/chat';
 import { CHAT_PORT, type PanelToWorker, type WorkerToPanel } from '../../shared/messages';
 import { newId } from '../../ui/format';
 import { targetWindowId } from '../targetWindow';
@@ -12,8 +12,12 @@ const STORAGE_KEY = 'panel/conversation';
 
 interface Stored {
   messages: UIMessage[];
-  /** Per-chat thinking level; undefined = use the settings default. */
-  think?: ThinkValue;
+}
+
+export interface InterruptedTask {
+  requestId: string;
+  userText: string;
+  step: number;
 }
 
 /** Keep the conversation across panel close/reopen (cleared when the browser closes). */
@@ -21,7 +25,7 @@ async function load(): Promise<Stored> {
   const res = await chrome.storage.session.get(STORAGE_KEY);
   const stored = res[STORAGE_KEY] as Stored | UIMessage[] | undefined;
   const s: Stored = Array.isArray(stored) ? { messages: stored } : (stored ?? { messages: [] });
-  return { ...s, messages: s.messages.map((m) => (m.pending ? { ...m, pending: false } : m)) };
+  return { messages: s.messages.map((m) => (m.pending ? { ...m, pending: false } : m)) };
 }
 
 /** Append streamed text to the last part of the same kind, or start a new part. */
@@ -35,11 +39,13 @@ export interface SendOptions {
   model: string;
   think?: ThinkValue;
   screenshot: boolean;
+  /** Pinned tab id (📌), else the active tab is used. */
+  tabId?: number;
 }
 
 export function useChat() {
   const [messages, setMessages] = useState<UIMessage[]>([]);
-  const [think, setThink] = useState<ThinkValue | undefined>(undefined);
+  const [interrupted, setInterrupted] = useState<InterruptedTask | null>(null);
   const [loaded, setLoaded] = useState(false);
   const portRef = useRef<chrome.runtime.Port | null>(null);
   const activeRef = useRef<string | null>(null);
@@ -95,6 +101,9 @@ export function useChat() {
         case 'chat/error':
           finish(msg.requestId, (m) => ({ ...m, error: msg.error }));
           break;
+        case 'task/interrupted':
+          setInterrupted({ requestId: msg.requestId, userText: msg.userText, step: msg.step });
+          break;
         case 'killed': {
           const id = activeRef.current;
           if (id) finish(id, (m) => ({ ...m, error: { code: 'ABORTED', message: 'Stopped.' } }));
@@ -115,13 +124,17 @@ export function useChat() {
       if (id) {
         finish(id, (m) => ({
           ...m,
-          error: { code: 'UNKNOWN', message: 'The background worker restarted. Please resend.' },
+          error: { code: 'UNKNOWN', message: 'LocalPilot’s background worker restarted. If a task was cut off, you can resume it.' },
         }));
       }
+      // Reconnect so the restarted worker can offer to resume the task.
+      setTimeout(() => reconnect.current?.(), 300);
     });
     portRef.current = port;
     return port;
   }, [onMessage, finish]);
+  const reconnect = useRef<(() => void) | null>(null);
+  reconnect.current = () => void getPort();
 
   // Connect on open: the open port also keeps the service worker alive.
   useEffect(() => {
@@ -129,7 +142,6 @@ export function useChat() {
     void targetWindowId().then((id) => (windowIdRef.current = id ?? null));
     void load().then((s) => {
       setMessages(s.messages);
-      setThink(s.think);
       setLoaded(true);
     });
     return () => {
@@ -142,13 +154,39 @@ export function useChat() {
   // Persist when not mid-stream (avoids a storage write per token).
   useEffect(() => {
     if (loaded && !busy) {
-      const stored: Stored = { messages, think };
+      const stored: Stored = { messages };
       void chrome.storage.session.set({ [STORAGE_KEY]: stored }).catch(() => {
         // Over the session-storage quota (screenshots): keep the newest half.
-        void chrome.storage.session.set({ [STORAGE_KEY]: { messages: messages.slice(-Math.ceil(messages.length / 2)), think } });
+        void chrome.storage.session.set({ [STORAGE_KEY]: { messages: messages.slice(-Math.ceil(messages.length / 2)) } });
       });
     }
-  }, [messages, think, busy, loaded]);
+  }, [messages, busy, loaded]);
+
+  // Keep-alive: a message every 20 s stops Chrome suspending the worker mid-task.
+  useEffect(() => {
+    if (!busy) return;
+    const t = setInterval(() => {
+      try {
+        portRef.current?.postMessage({ type: 'ping' } satisfies PanelToWorker);
+      } catch {
+        /* port gone: onDisconnect handles it */
+      }
+    }, 20_000);
+    return () => clearInterval(t);
+  }, [busy]);
+
+  const post = useCallback(
+    (msg: PanelToWorker) => {
+      try {
+        getPort().postMessage(msg);
+      } catch {
+        // Stale port (worker restarted between messages): reconnect once.
+        portRef.current = null;
+        getPort().postMessage(msg);
+      }
+    },
+    [getPort],
+  );
 
   const send = useCallback(
     async (text: string, opts: SendOptions) => {
@@ -172,17 +210,41 @@ export function useChat() {
         history,
         userText: content,
         screenshot: opts.screenshot,
+        ...(opts.tabId !== undefined ? { tabId: opts.tabId } : {}),
       };
-      try {
-        getPort().postMessage(msg);
-      } catch {
-        // Stale port (worker restarted between messages): reconnect once.
-        portRef.current = null;
-        getPort().postMessage(msg);
-      }
+      setInterrupted(null);
+      post(msg);
     },
-    [messages, getPort],
+    [messages, post],
   );
+
+  const answer = useCallback(
+    (approvalId: string, decision: ApprovalDecision, file?: UploadedFile) => post({ type: 'approval/answer', approvalId, decision, ...(file ? { file } : {}) }),
+    [post],
+  );
+  const answerUser = useCallback((questionId: string, text: string) => post({ type: 'user/answer', questionId, answer: text }), [post]);
+
+  /** Resume a task cut off by a worker restart, continuing in the same reply. */
+  const resume = useCallback(() => {
+    const t = interrupted;
+    if (!t || activeRef.current) return;
+    setInterrupted(null);
+    setMessages((ms) => {
+      const exists = ms.some((m) => m.id === t.requestId);
+      const note: MessagePart = { kind: 'text', text: '\n\n*(Resumed after an interruption.)*\n\n' };
+      return exists
+        ? ms.map((m) => (m.id === t.requestId ? { ...m, pending: true, error: undefined, parts: [...(m.parts ?? []), note] } : m))
+        : [...ms, { id: t.requestId, role: 'assistant', content: '', parts: [note], pending: true }];
+    });
+    activeRef.current = t.requestId;
+    setBusy(true);
+    post({ type: 'task/resume', requestId: t.requestId });
+  }, [interrupted, post]);
+
+  const dismissInterrupted = useCallback(() => {
+    if (interrupted) post({ type: 'task/discard', requestId: interrupted.requestId });
+    setInterrupted(null);
+  }, [interrupted, post]);
 
   const stop = useCallback(() => {
     const id = activeRef.current;
@@ -196,5 +258,5 @@ export function useChat() {
     setMessages([]);
   }, [stop]);
 
-  return { messages, busy, send, stop, clear, think, setThink, loaded };
+  return { messages, busy, send, stop, clear, loaded, answer, answerUser, interrupted, resume, dismissInterrupted };
 }

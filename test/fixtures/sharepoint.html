@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>My files - OneDrive</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 0; }
+  header { display: flex; gap: 8px; align-items: center; padding: 8px 16px; background: #0f6cbd; color: #fff; }
+  nav[aria-label="Breadcrumb"] { padding: 8px 16px; font-size: 18px; }
+  nav[aria-label="Breadcrumb"] button { font: inherit; background: none; border: 0; color: #0f6cbd; cursor: pointer; padding: 0; }
+  .commands { display: flex; gap: 4px; padding: 4px 16px; border-bottom: 1px solid #ddd; }
+  .commands button { padding: 4px 10px; }
+  #grid { height: 420px; overflow: auto; position: relative; margin: 0 16px; border: 1px solid #eee; }
+  #spacer { position: relative; }
+  [role=row] { position: absolute; left: 0; right: 0; height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 8px; border-bottom: 1px solid #f2f2f2; box-sizing: border-box; }
+  [role=row][aria-selected=true] { background: #e8f1fb; }
+  .name { color: #222; cursor: pointer; }
+  .name:hover { text-decoration: underline; }
+  .muted { color: #777; font-size: 12px; }
+  [role=dialog] { position: fixed; top: 120px; left: 50%; transform: translateX(-50%); width: 360px; background: #fff; border: 1px solid #999; box-shadow: 0 8px 30px rgba(0,0,0,.25); padding: 16px; z-index: 10; }
+  #status { padding: 8px 16px; color: #0a7; min-height: 20px; }
+  #loading { padding: 8px 16px; }
+</style>
+</head>
+<body>
+<header><strong>OneDrive</strong><input aria-label="Search everything" placeholder="Search" /></header>
+<main>
+  <nav aria-label="Breadcrumb"><span id="crumbs"></span></nav>
+  <div class="commands" role="toolbar" aria-label="Commands">
+    <button id="new">New</button>
+    <button id="share" disabled>Share</button>
+    <button id="copylink" disabled>Copy link</button>
+    <button id="download" disabled>Download</button>
+    <button id="delete" disabled>Delete</button>
+    <button id="moveto" disabled>Move to</button>
+    <button id="rename" disabled>Rename</button>
+    <button id="noop">Refresh view</button>
+  </div>
+  <div id="status" role="status"></div>
+  <div id="loading" hidden>Loading…</div>
+  <div id="grid" role="grid" aria-label="Files"><div id="spacer"></div></div>
+</main>
+<div id="dialogs"></div>
+<script>
+  // A virtualized, SPA file list in the style of SharePoint/OneDrive: only rows near the
+  // viewport exist, and every scroll re-creates row nodes from scratch.
+  const ROW = 40;
+  const folders = ['Apps', 'Archive', 'Attachments', 'Budget', 'Clients', 'Contracts', 'Design', 'Desktop', 'Documents', 'Finance', 'HR', 'Invoices', 'Legal', 'Marketing', 'Meetings', 'Music', 'Notebooks', 'Onboarding', 'Personal', 'Photos', 'Pictures', 'Planning', 'Projects', 'Proposals', 'Recordings', 'Reports', 'Research', 'Roadmaps', 'Sales', 'Scans', 'Screenshots', 'Scripts', 'Templates', 'Training', 'Travel', 'Videos', 'Vendors', 'Whiteboards', 'Workshops', 'Xmas party', 'Year end', 'Zips', 'Branding', 'Q1 review', 'Q2 review', 'Q3 review', 'Q4 review', 'Security', 'Support', 'Tax'];
+  const files = ['notes.txt', 'Q4-budget.xlsx', 'Trip itinerary.docx', 'Resume_2026.pdf', 'Team photo.jpg', 'Roadmap.pptx', 'Ideas.md', 'Invoice-0042.pdf', 'Budget draft.xlsx', 'Readme.txt'];
+  const tree = {
+    '/': [...folders.map((n) => ({ name: n, folder: true })), ...files.map((n) => ({ name: n }))],
+    '/Security': [{ name: 'Access review.xlsx' }, { name: 'Incident runbook.docx' }, { name: 'Pen test 2026.pdf' }],
+  };
+  let path = new URLSearchParams(location.search).get('id') || '/';
+  let items = tree[path] || [];
+  let selected = null;
+  const grid = document.getElementById('grid');
+  const spacer = document.getElementById('spacer');
+
+  function status(t) { document.getElementById('status').textContent = t; }
+
+  function crumbs() {
+    const c = document.getElementById('crumbs');
+    c.textContent = '';
+    const home = document.createElement(path === '/' ? 'h1' : 'button');
+    home.textContent = 'My files';
+    if (path !== '/') home.onclick = () => openFolder('/');
+    c.appendChild(home);
+    if (path !== '/') {
+      c.append(' › ');
+      const h = document.createElement('h1');
+      h.style.display = 'inline';
+      h.style.font = 'inherit';
+      h.textContent = path.slice(1);
+      c.appendChild(h);
+    }
+    document.title = `${path === '/' ? 'My files' : path.slice(1)} - OneDrive`;
+  }
+
+  function render() {
+    spacer.style.height = `${items.length * ROW}px`;
+    spacer.textContent = '';
+    const first = Math.max(0, Math.floor(grid.scrollTop / ROW) - 2);
+    const last = Math.min(items.length, Math.ceil((grid.scrollTop + grid.clientHeight) / ROW) + 2);
+    for (let i = first; i < last; i++) {
+      const it = items[i];
+      const row = document.createElement('div');
+      row.setAttribute('role', 'row');
+      row.setAttribute('aria-rowindex', String(i + 2));
+      row.setAttribute('aria-selected', String(selected === it.name));
+      row.style.top = `${i * ROW}px`;
+      const check = document.createElement('span');
+      check.setAttribute('role', 'checkbox');
+      check.setAttribute('aria-checked', String(selected === it.name));
+      check.setAttribute('aria-label', `Select ${it.name}`);
+      check.tabIndex = 0;
+      check.textContent = selected === it.name ? '☑' : '☐';
+      check.onclick = (e) => { e.stopPropagation(); select(selected === it.name ? null : it.name); };
+      const cell = document.createElement('span');
+      cell.setAttribute('role', 'gridcell');
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.setAttribute('role', 'button');
+      name.tabIndex = 0;
+      name.textContent = it.name;
+      name.onclick = () => (it.folder ? openFolder(`/${it.name}`) : status(`Opened ${it.name}`));
+      cell.append(it.folder ? '📁 ' : '📄 ', name);
+      const mod = document.createElement('span');
+      mod.setAttribute('role', 'gridcell');
+      mod.className = 'muted';
+      mod.textContent = `Dec ${(i % 27) + 1}, 2026`;
+      row.append(check, cell, mod);
+      spacer.appendChild(row);
+    }
+  }
+  grid.addEventListener('scroll', render);
+
+  function select(name) {
+    selected = name;
+    for (const id of ['share', 'copylink', 'download', 'delete', 'moveto', 'rename']) document.getElementById(id).disabled = !name;
+    render();
+  }
+
+  function openFolder(p) {
+    document.getElementById('loading').hidden = false;
+    spacer.textContent = '';
+    // Async load, like a SharePoint REST call; no full page load.
+    setTimeout(() => {
+      path = p;
+      items = tree[p] || [];
+      selected = null;
+      history.pushState({ p }, '', p === '/' ? location.pathname : `?id=${encodeURIComponent(p)}`);
+      document.getElementById('loading').hidden = true;
+      grid.scrollTop = 0;
+      crumbs();
+      select(null);
+    }, 400);
+  }
+  addEventListener('popstate', (e) => openFolder((e.state && e.state.p) || '/'));
+
+  function dialog(label, build) {
+    const d = document.createElement('div');
+    d.setAttribute('role', 'dialog');
+    d.setAttribute('aria-label', label);
+    d.setAttribute('aria-modal', 'true');
+    const h = document.createElement('h2');
+    h.textContent = label;
+    d.appendChild(h);
+    const close = () => d.remove();
+    build(d, close);
+    document.getElementById('dialogs').appendChild(d);
+    return d;
+  }
+  const btn = (text, fn) => { const b = document.createElement('button'); b.textContent = text; b.onclick = fn; return b; };
+
+  document.getElementById('delete').onclick = () => {
+    const name = selected;
+    dialog(`Delete ${name}?`, (d, close) => {
+      d.append(`"${name}" will be moved to the recycle bin.`, document.createElement('br'),
+        btn('Delete', () => { items = items.filter((i) => i.name !== name); close(); select(null); status(`Deleted ${name}`); }),
+        btn('Cancel', close));
+    });
+  };
+  document.getElementById('share').onclick = () => {
+    const name = selected;
+    dialog(`Share "${name}"`, (d, close) => {
+      const input = document.createElement('input');
+      input.setAttribute('aria-label', 'Add a name, group, or email');
+      d.append(input, btn('Send', () => { close(); status(`Shared ${name} with ${input.value}`); }), btn('Cancel', close));
+    });
+  };
+  document.getElementById('moveto').onclick = () => {
+    const name = selected;
+    dialog('Move 1 item', (d, close) => {
+      let target = null;
+      const pick = document.createElement('div');
+      pick.setAttribute('role', 'list');
+      for (const f of ['Archive', 'Documents', 'Security']) {
+        const li = document.createElement('div');
+        li.setAttribute('role', 'listitem');
+        li.appendChild(btn(f, () => { target = f; status(`Destination: ${f}`); }));
+        pick.appendChild(li);
+      }
+      d.append(pick, btn('Move here', () => { if (!target) return; items = items.filter((i) => i.name !== name); close(); select(null); status(`Moved ${name} to ${target}`); }), btn('Cancel', close));
+    });
+  };
+  document.getElementById('download').onclick = () => status(`Downloading ${selected}`);
+  document.getElementById('noop').onclick = () => {};
+
+  crumbs();
+  render();
+</script>
+</body>
+</html>

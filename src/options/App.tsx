@@ -5,6 +5,7 @@ import { getSettings, normalizeBaseUrl, saveSettings, type Settings } from '../s
 import { ModelSection } from './sections/ModelSection';
 import { ProviderSection } from './sections/ProviderSection';
 import { SetupHelp } from './sections/SetupHelp';
+import { SitesSection } from './sections/SitesSection';
 import { Card } from './ui';
 
 export function App() {
@@ -78,6 +79,9 @@ export function App() {
         </Card>
         <Card id="models" title="Models and generation">
           <ModelSection draft={draft} models={models} onChange={(patch) => setDraft({ ...draft, ...patch })} />
+        </Card>
+        <Card id="sites" title="Site permissions">
+          <SitesSection />
         </Card>
         <Card id="setup" title="Setup help">
           <SetupHelp highlight={highlight} />

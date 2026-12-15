@@ -2,7 +2,7 @@ import type { HelpTopic, LPError } from './errors';
 import type { ProviderConfig } from './settings';
 import type { ChatStats, ModelInfo } from '../providers/types';
 import type { TurnInput } from '../agent/loop';
-import type { PageContextView, ToolCallView } from './chat';
+import type { ApprovalDecision, PageContextView, ToolCallView, UploadedFile } from './chat';
 
 /**
  * Long-lived port between the side panel and the service worker. Streaming goes over it,
@@ -12,7 +12,13 @@ export const CHAT_PORT = 'localpilot/chat';
 
 export type PanelToWorker =
   | ({ type: 'chat/start' } & TurnInput)
-  | { type: 'chat/stop'; requestId: string };
+  | { type: 'chat/stop'; requestId: string }
+  | { type: 'approval/answer'; approvalId: string; decision: ApprovalDecision; file?: UploadedFile }
+  | { type: 'user/answer'; questionId: string; answer: string }
+  | { type: 'task/resume'; requestId: string }
+  | { type: 'task/discard'; requestId: string }
+  /** Keep-alive while a task runs. */
+  | { type: 'ping' };
 
 export type WorkerToPanel =
   | { type: 'chat/delta'; requestId: string; content?: string; thinking?: string }
@@ -21,7 +27,9 @@ export type WorkerToPanel =
   | { type: 'chat/done'; requestId: string; stats: ChatStats }
   | { type: 'chat/error'; requestId: string; error: LPError }
   /** The kill switch fired (Alt+Shift+S). */
-  | { type: 'killed' };
+  | { type: 'killed' }
+  /** A task was cut off by a worker restart and can be resumed. */
+  | { type: 'task/interrupted'; requestId: string; userText: string; step: number };
 
 /** One-shot request/response messages (chrome.runtime.sendMessage). */
 export interface RpcMap {

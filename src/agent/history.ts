@@ -19,8 +19,11 @@ export function compactHistory(messages: UIMessage[]): ChatMessage[] {
       .map((p) => p.text)
       .join('')
       .trim();
-    const tools = (m.parts ?? []).flatMap((p) => (p.kind === 'tool' ? [p.tool.summary ?? p.tool.name] : []));
-    const note = tools.length ? `\n\n[Tools used: ${tools.join(' ')}]` : '';
+    const parts = m.parts ?? [];
+    const tools = parts.flatMap((p) => (p.kind === 'tool' && p.tool.name !== 'done' ? [p.tool.summary ?? p.tool.name] : []));
+    // A finished task's done card is its answer.
+    const final = parts.flatMap((p) => (p.kind === 'tool' && p.tool.final ? [`${p.tool.final.summary}${p.tool.final.result ? `\n\n${p.tool.final.result}` : ''}`] : []));
+    const note = `${final.length ? `${text ? '\n\n' : ''}${final.join('\n')}` : ''}${tools.length ? `\n\n[Tools used: ${tools.join(' ')}]` : ''}`;
     if (!text && !note) {
       // Keep user/assistant alternation: an empty or failed reply still gets a placeholder.
       out.push({ role: 'assistant', content: m.error ? '(no answer: the request failed or was stopped)' : '(no answer)' });

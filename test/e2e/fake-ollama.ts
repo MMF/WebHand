@@ -4,6 +4,10 @@
  *   Origin header get 403; Chrome only sends that header on POSTs).
  * - Records every /api/chat body in `requests` for assertions.
  * - "use read_page" / "use screenshot" in the user request makes it call that tool.
+ * - `script(steps)`: the next /api/chat requests answer with these steps, in order. Tool
+ *   args may contain `{ $ref: 'button "Security"' }`, resolved to the ref of the first
+ *   matching line in the newest page outline the model was sent.
+ * - Models named "*notools*" have no native tool support (JSON fallback mode).
  */
 import { createServer, type Server } from 'node:http';
 
@@ -14,9 +18,22 @@ export interface ChatBody {
   messages: { role: string; content: string; images?: string[]; tool_name?: string }[];
 }
 
+/** $ref: regex for the outline line after "[N] "; after: only look past this regex's first match. */
+export type ScriptArg = string | number | boolean | { $ref: string; after?: string } | ScriptArg[] | { [k: string]: ScriptArg };
+
+export type ScriptStep =
+  /** Native tool calls (several = parallel calls in one reply). */
+  | { calls: { name: string; args?: Record<string, ScriptArg> }[]; text?: string; delayMs?: number }
+  /** Plain text reply (also how JSON-fallback models "call" tools). */
+  | { text: string; delayMs?: number };
+
 export interface FakeOllama {
   url: string;
   requests: ChatBody[];
+  /** Replace the script queue. */
+  script(steps: ScriptStep[]): void;
+  /** Steps not yet used. */
+  remaining(): number;
   setStrictOrigins(v: boolean): void;
   close(): Promise<void>;
 }
@@ -27,6 +44,31 @@ const THINKING = { values: [false, 'low', 'medium', 'high', 'xhigh', 'max'], def
 export async function startFakeOllama(port = 0): Promise<FakeOllama> {
   let strict = false;
   const requests: ChatBody[] = [];
+  let queue: ScriptStep[] = [];
+
+  /** Resolve { $ref } against the newest outline line matching the pattern. */
+  const findRef = (pattern: string, after: string | undefined, messages: ChatBody['messages']): number => {
+    const re = new RegExp(`\\[(\\d+)\\] ${pattern}`);
+    for (let i = messages.length - 1; i >= 0; i--) {
+      let text = messages[i]?.content ?? '';
+      if (after) {
+        const a = new RegExp(after).exec(text);
+        if (!a) continue;
+        text = text.slice(a.index);
+      }
+      const m = re.exec(text);
+      if (m) return Number(m[1]);
+    }
+    throw new Error(`fake-ollama: no outline line matches ${pattern}`);
+  };
+  const resolve = (v: ScriptArg, messages: ChatBody['messages']): unknown => {
+    if (Array.isArray(v)) return v.map((x) => resolve(x, messages));
+    if (v && typeof v === 'object') {
+      if ('$ref' in v && typeof v.$ref === 'string') return findRef(v.$ref, typeof v.after === 'string' ? v.after : undefined, messages);
+      return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, resolve(x as ScriptArg, messages)]));
+    }
+    return v;
+  };
   const server: Server = createServer(async (req, res) => {
     const origin = req.headers.origin ?? '';
     if (strict && origin.startsWith('chrome-extension://')) {
@@ -53,6 +95,7 @@ export async function startFakeOllama(port = 0): Promise<FakeOllama> {
     if (req.url === '/api/show') {
       const { model } = JSON.parse(body) as { model: string };
       if (!model.startsWith('fake-')) return json(404, { error: `model '${model}' not found` });
+      if (model.includes('notools')) return json(200, { capabilities: ['completion'], model_info: { 'fake.context_length': 32768 } });
       json(
         200,
         model.includes('vision')
@@ -73,6 +116,31 @@ export async function startFakeOllama(port = 0): Promise<FakeOllama> {
         line({ message: { role: 'assistant', content: '' }, done: true, prompt_eval_count: 12, eval_count: n, eval_duration: 500_000_000, total_duration: 600_000_000 });
         res.end();
       };
+
+      const step = queue.shift();
+      if (step) {
+        if (step.delayMs) await sleep(step.delayMs);
+        if ('calls' in step) {
+          let tool_calls;
+          try {
+            tool_calls = step.calls.map((c) => ({ function: { name: c.name, arguments: resolve((c.args ?? {}) as ScriptArg, chat.messages) } }));
+          } catch (e) {
+            line({ message: { role: 'assistant', content: String(e) }, done: false });
+            return done(1);
+          }
+          line({ message: { role: 'assistant', content: step.text ?? '', tool_calls }, done: false });
+          return done(5);
+        }
+        // {{ref:pattern}} in text → the ref number (for JSON-fallback scripts).
+        let text = step.text;
+        try {
+          text = text.replace(/\{\{ref:(.+?)\}\}/g, (_, p: string) => String(findRef(p, undefined, chat.messages)));
+        } catch (e) {
+          text = String(e);
+        }
+        line({ message: { role: 'assistant', content: text }, done: false });
+        return done(5);
+      }
 
       if (last?.role === 'user' && /use (read_page|screenshot)/.test(request)) {
         const name = /use (read_page|screenshot)/.exec(request)?.[1] ?? 'read_page';
@@ -103,6 +171,8 @@ export async function startFakeOllama(port = 0): Promise<FakeOllama> {
   return {
     url: `http://127.0.0.1:${actualPort}`,
     requests,
+    script: (steps) => void (queue = [...steps]),
+    remaining: () => queue.length,
     setStrictOrigins: (v) => void (strict = v),
     close: () =>
       new Promise((r) => {

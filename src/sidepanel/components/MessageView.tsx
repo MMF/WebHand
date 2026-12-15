@@ -2,10 +2,30 @@ import { memo } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { thinkLabel } from '../../providers/think';
-import type { UIMessage } from '../../shared/chat';
+import type { PlanStep, UIMessage } from '../../shared/chat';
 import { ErrorCallout } from '../../ui/ErrorCallout';
 import { ContextChip } from './ContextChip';
-import { ToolCard } from './ToolCard';
+import { ToolCard, type ToolHandlers } from './ToolCard';
+
+/** The model's checklist (latest update_plan), kept at the top of its reply. */
+function PlanView({ steps }: { steps: PlanStep[] }) {
+  const done = steps.filter((s) => s.status === 'done').length;
+  return (
+    <div data-testid="plan" className="mb-2 rounded-lg border border-zinc-200 p-2 text-xs dark:border-zinc-800">
+      <div className="mb-1 font-medium text-zinc-500">
+        Plan · {done}/{steps.length}
+      </div>
+      <ul className="space-y-0.5">
+        {steps.map((s, i) => (
+          <li key={i} className={`flex gap-1.5 [overflow-wrap:anywhere] ${s.status === 'done' ? 'text-zinc-400 line-through' : s.status === 'in_progress' ? 'font-medium' : ''}`}>
+            <span aria-hidden>{s.status === 'done' ? '☑' : s.status === 'in_progress' ? '▸' : '☐'}</span>
+            <span>{s.title}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 const formatTokens = (n: number) => (n >= 1024 ? `${Math.round(n / 1024)}K` : String(n));
 
@@ -22,11 +42,11 @@ function Stats({ m }: { m: UIMessage }) {
   );
 }
 
-export const MessageView = memo(function MessageView({ m }: { m: UIMessage }) {
+export const MessageView = memo(function MessageView({ m, handlers }: { m: UIMessage; handlers: ToolHandlers }) {
   if (m.role === 'user') {
     return (
-      <div className="flex flex-col items-end">
-        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-indigo-600 px-3 py-2 whitespace-pre-wrap text-white">{m.content}</div>
+      <div className="flex min-w-0 flex-col items-end">
+        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-indigo-600 px-3 py-2 whitespace-pre-wrap [overflow-wrap:anywhere] text-white">{m.content}</div>
         {m.context && <ContextChip context={m.context} />}
       </div>
     );
@@ -34,21 +54,26 @@ export const MessageView = memo(function MessageView({ m }: { m: UIMessage }) {
   const parts = m.parts ?? [];
   const hasText = parts.some((p) => p.kind === 'text' && p.text.trim());
   const last = parts.at(-1);
+  const plan = parts.flatMap((p) => (p.kind === 'tool' && p.tool.plan ? [p.tool.plan] : [])).at(-1);
   return (
     <div className="min-w-0" data-testid="assistant-message">
+      {plan && <PlanView steps={plan} />}
       {parts.map((p, i) => {
         if (p.kind === 'thinking') {
           const live = m.pending && last === p;
           return (
             <details key={i} className="mb-1.5 text-zinc-500" open={live}>
               <summary className="cursor-pointer text-xs select-none">{live ? 'Thinking…' : 'Thoughts'}</summary>
-              <div className="mt-1 border-l-2 border-zinc-200 pl-2 text-xs whitespace-pre-wrap dark:border-zinc-800">{p.text}</div>
+              <div className="mt-1 border-l-2 border-zinc-200 pl-2 text-xs whitespace-pre-wrap [overflow-wrap:anywhere] dark:border-zinc-800">{p.text}</div>
             </details>
           );
         }
-        if (p.kind === 'tool') return <ToolCard key={p.tool.id} tool={p.tool} />;
+        if (p.kind === 'tool') {
+          if (p.tool.name === 'update_plan' && p.tool.status === 'done') return null; // shown as the checklist
+          return <ToolCard key={p.tool.id} tool={p.tool} {...handlers} />;
+        }
         return (
-          <div key={i} className="md break-words">
+          <div key={i} className="md min-w-0 [overflow-wrap:anywhere]">
             {/* react-markdown never renders raw HTML, so model output can't inject markup. */}
             <Markdown remarkPlugins={[remarkGfm]}>{p.text}</Markdown>
           </div>
@@ -60,7 +85,7 @@ export const MessageView = memo(function MessageView({ m }: { m: UIMessage }) {
           <ErrorCallout error={m.error} />
         </div>
       )}
-      {!m.pending && !m.error && hasText && <Stats m={m} />}
+      {!m.pending && !m.error && (hasText || parts.some((p) => p.kind === 'tool' && p.tool.final)) && <Stats m={m} />}
     </div>
   );
 });

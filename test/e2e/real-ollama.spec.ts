@@ -28,7 +28,7 @@ test.afterAll(async () => fixtures?.close());
 
 /** Send a message, wait for the answer, return the final assistant text. */
 async function ask(panel: Page, text: string, opts: { screenshot?: boolean } = {}): Promise<string> {
-  const box = panel.getByPlaceholder('Ask about this page…');
+  const box = panel.getByRole('textbox', { name: 'Message' });
   await box.fill(text);
   const toggle = panel.getByRole('button', { name: 'Attach screenshot' });
   if (opts.screenshot !== undefined && (await toggle.getAttribute('aria-pressed')) !== String(opts.screenshot)) await toggle.click();
@@ -70,7 +70,7 @@ test('acceptance: "what can you see in this page?" lists the real file and folde
 test('acceptance: with a screenshot it describes the layout', async ({ context, worker, extensionId }) => {
   await useProvider(worker, BASE, model);
   const { panel } = await openPanelFor(context, worker, extensionId, `${fixtures.url}/files.html`);
-  const box = panel.getByPlaceholder('Ask about this page…');
+  const box = panel.getByRole('textbox', { name: 'Message' });
   await box.fill('how does this page look? Describe the layout briefly.');
   await expect(panel.getByRole('button', { name: 'Attach screenshot' })).toHaveAttribute('aria-pressed', 'true');
   const a = await ask(panel, 'how does this page look? Describe the layout briefly.');
@@ -93,4 +93,21 @@ test('native tool calling: the model calls get_text and uses the result', async 
   const a = await ask(panel, 'Call the get_text tool to read this article, then summarize it in one sentence.', { screenshot: false });
   await expect(panel.getByTestId('tool-card').filter({ hasText: 'get_text' }).first()).toBeVisible();
   expect(a.length).toBeGreaterThan(20);
+});
+
+test('benchmark (phase 3): "open the Security folder" in a virtualized SPA list, verified, no approval needed', async ({ context, worker, extensionId }) => {
+  await useProvider(worker, BASE, model);
+  const { page, panel } = await openPanelFor(context, worker, extensionId, `${fixtures.url}/sharepoint.html`);
+  await expect(page.getByRole('button', { name: 'Security', exact: true })).toHaveCount(0); // below the fold, not rendered
+  const box = panel.getByRole('textbox', { name: 'Message' });
+  await box.fill('open the Security folder');
+  await box.press('Enter');
+  await expect(panel.getByRole('button', { name: 'Send' })).toBeVisible({ timeout: 220_000 });
+  const cards = await panel.getByTestId('tool-card').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-tool')}:${e.getAttribute('data-status')}`));
+  console.log(`tool calls: ${cards.join(' → ')}`);
+  await expect(page).toHaveURL(/id=%2FSecurity/);
+  await expect(page.getByRole('heading', { name: 'Security' })).toBeVisible();
+  await expect(panel.getByTestId('approval')).toHaveCount(0); // opening never asks
+  // It must not have opened anything else on the way.
+  expect(cards.filter((c) => c.startsWith('click')).length).toBeLessThanOrEqual(3);
 });

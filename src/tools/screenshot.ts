@@ -17,7 +17,8 @@ export default defineTool({
   requiresApproval: false,
   async execute({ full_page, ref, marks }, ctx) {
     const shot = await ctx.page.screenshot({ fullPage: full_page, ref, marks });
-    const where = `${shot.area} of ${ctx.page.tab.title ?? ctx.page.tab.url ?? 'the page'}`;
+    const tab = await ctx.page.getTab();
+    const where = `${shot.area} of ${tab.title || tab.url || 'the page'}`;
     const seen = ctx.vision
       ? `Screenshot of the ${where} (${shot.image.width}×${shot.image.height}) is attached.`
       : `Screenshot of the ${where} was shown to the user. This model can't see images: use read_page or get_text to understand the page.`;

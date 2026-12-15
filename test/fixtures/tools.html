@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Tool playground</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 16px; }
+  .col { display: inline-block; vertical-align: top; width: 180px; min-height: 120px; border: 2px dashed #aaa; margin-right: 12px; padding: 8px; }
+  .card { background: #eef; border: 1px solid #99c; padding: 6px; margin: 4px 0; cursor: grab; }
+  #price { font-size: 9px; color: #333; }
+</style>
+</head>
+<body>
+<h1>Tool playground</h1>
+<section aria-label="Dialogs">
+  <button id="discard">Discard draft</button>
+  <button id="hello">Say hello</button>
+  <button id="rename">Rename board</button>
+  <div id="dialog-status" role="status"></div>
+</section>
+<section aria-label="Upload">
+  <label for="file">Attachment</label>
+  <input id="file" type="file" />
+  <div id="upload-status" role="status"></div>
+</section>
+<section aria-label="Board">
+  <div class="col" id="todo" aria-label="To do" role="list">
+    <div class="card" draggable="true" id="task-a" role="listitem">Task A</div>
+  </div>
+  <div class="col" id="done" aria-label="Done" role="list"></div>
+  <div id="board-status" role="status"></div>
+</section>
+<p id="price">Tiny print: total 42.17 EUR</p>
+<p>Tracking token: ZXCVBNMASDFGHJKLQWERTYUIOP1234567890ZXCVBNMASDFGHJKLQWERTYUIOP1234567890ZXCVBNMASDFGHJKLQWERTYUIOP1234567890ZXCVBNMASDFGHJKLQWERTYUIOP1234567890ZXCVBNMASDFGHJKLQWERTYUIOP1234567890</p>
+<script>
+  const s = (id, t) => (document.getElementById(id).textContent = t);
+  document.getElementById('discard').onclick = () => s('dialog-status', confirm('Discard this draft?') ? 'Draft discarded' : 'Draft kept');
+  document.getElementById('hello').onclick = () => { alert('Hello there'); s('dialog-status', 'Greeted'); };
+  document.getElementById('rename').onclick = () => { const n = prompt('New board name', 'Board'); s('dialog-status', n === null ? 'Rename cancelled' : `Board renamed to ${n}`); };
+  document.getElementById('file').onchange = (e) => {
+    const f = e.target.files[0];
+    f.text().then((t) => s('upload-status', `Uploaded ${f.name} (${f.size} bytes): ${t.slice(0, 40)}`));
+  };
+  document.getElementById('task-a').addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', 'task-a'));
+  const done = document.getElementById('done');
+  done.addEventListener('dragover', (e) => e.preventDefault());
+  done.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const id = e.dataTransfer.getData('text/plain');
+    const el = document.getElementById(id);
+    if (el) { done.appendChild(el); s('board-status', `${el.textContent} moved to Done`); }
+  });
+</script>
+</body>
+</html>

@@ -189,3 +189,12 @@ describe('labels and secrets', () => {
     expect(text).toBe('[1] button "More" collapsed\n[2] button "Open" expanded\n[3] button "Inside"');
   });
 });
+
+describe('draggable elements', () => {
+  it('get a ref and a draggable state, named by their text', () => {
+    document.body.innerHTML = '<div role="list" aria-label="To do"><div role="listitem" draggable="true">Task A</div></div><img src="x.png" alt="logo">';
+    const { text } = snapshotTree(document, { filter: 'all', maxChars: 5000 }, new RefRegistry(), geo);
+    expect(text).toMatch(/\[\d+\] \w+ "Task A" draggable/);
+    expect(text).not.toMatch(/img.*draggable/);
+  });
+});
