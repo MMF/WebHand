@@ -143,3 +143,14 @@ describe('MCP bridge', () => {
     expect(fs.readFileSync(m.path, 'utf8')).toContain('mcp/host.mjs');
   });
 });
+
+describe('store manifest', () => {
+  it('history, bookmarks and native messaging are optional (asked for when turned on)', async () => {
+    delete process.env.WEBHAND_E2E;
+    const { default: manifest, OPTIONAL_PERMISSIONS } = await import('../../manifest.config');
+    const m = await (typeof manifest === 'function' ? (manifest as (env: { mode: string; command: string }) => Promise<chrome.runtime.ManifestV3>)({ mode: 'production', command: 'build' }) : manifest);
+    expect(m.optional_permissions).toEqual(OPTIONAL_PERMISSIONS);
+    for (const p of OPTIONAL_PERMISSIONS) expect(m.permissions).not.toContain(p);
+    expect(m.description!.length).toBeLessThanOrEqual(132);
+  });
+});

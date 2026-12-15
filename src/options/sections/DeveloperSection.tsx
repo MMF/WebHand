@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { Settings } from '../../shared/settings';
 
 interface Props {
@@ -10,6 +11,7 @@ interface Props {
 export function DeveloperSection({ draft, onChange, bridgeStatus }: Props) {
   return (
     <div className="space-y-4">
+      <HistoryToggle />
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-1" checked={draft.allowRunJs} onChange={(e) => onChange({ allowRunJs: e.target.checked })} />
         <span>
@@ -21,7 +23,17 @@ export function DeveloperSection({ draft, onChange, bridgeStatus }: Props) {
         </span>
       </label>
       <label className="flex items-start gap-2">
-        <input type="checkbox" className="mt-1" checked={draft.mcpBridge} onChange={(e) => onChange({ mcpBridge: e.target.checked })} />
+        <input
+          type="checkbox"
+          className="mt-1"
+          checked={draft.mcpBridge}
+          onChange={(e) => {
+            const on = e.target.checked;
+            if (!on) return onChange({ mcpBridge: false });
+            // Native messaging is optional: Chrome asks the user the first time.
+            void chrome.permissions.request({ permissions: ['nativeMessaging'] }).then((ok) => ok && onChange({ mcpBridge: true }));
+          }}
+        />
         <span>
           <span className="font-medium">MCP bridge: let MCP clients (e.g. Claude Code) use WebHand's browser tools</span>
           <span className="block text-xs text-zinc-500">
@@ -36,5 +48,34 @@ export function DeveloperSection({ draft, onChange, bridgeStatus }: Props) {
         </span>
       </label>
     </div>
+  );
+}
+
+const HISTORY_PERMS: chrome.permissions.Permissions = { permissions: ['history', 'bookmarks'] };
+
+/** search_history and bookmarks: optional permissions, granted (or revoked) here. */
+function HistoryToggle() {
+  const [granted, setGranted] = useState(false);
+  useEffect(() => {
+    void chrome.permissions.contains(HISTORY_PERMS).then(setGranted);
+  }, []);
+  return (
+    <label className="flex items-start gap-2">
+      <input
+        type="checkbox"
+        className="mt-1"
+        checked={granted}
+        onChange={(e) => {
+          const req = e.target.checked ? chrome.permissions.request(HISTORY_PERMS) : chrome.permissions.remove(HISTORY_PERMS).then((r) => !r);
+          void req.then((ok) => setGranted(e.target.checked ? ok : !ok));
+        }}
+      />
+      <span>
+        <span className="font-medium">Let the agent search my history and bookmarks</span>
+        <span className="block text-xs text-zinc-500">
+          Enables the search_history and bookmarks tools (e.g. "open the article I read yesterday"). Chrome asks for permission. Takes effect at once; no Save needed.
+        </span>
+      </span>
+    </label>
   );
 }

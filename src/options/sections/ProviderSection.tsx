@@ -52,10 +52,23 @@ export function ProviderSection({ provider, onChange, models, onModels, onHelp, 
     onModels([], true);
   };
 
+  // Results of a test for another provider (switched meanwhile) or an older test are dropped.
+  const current = useRef(provider);
+  current.current = provider;
+  const runs = useRef(0);
   const test = async () => {
+    const tested = provider;
+    const run = ++runs.current;
+    const stale = () => {
+      if (run !== runs.current) return true; // a newer test owns the status
+      const changed = current.current.baseUrl !== tested.baseUrl || current.current.type !== tested.type || current.current.apiKey !== tested.apiKey;
+      if (changed) setStatus('idle');
+      return changed;
+    };
     setStatus('testing');
     setError(null);
     const res = await rpc('models/list', { provider });
+    if (stale()) return;
     if (!res.ok) {
       setStatus('idle');
       setError(res.error);
@@ -72,6 +85,7 @@ export function ProviderSection({ provider, onChange, models, onModels, onHelp, 
         const batch = await Promise.all(
           out.slice(i, i + 4).map((m) => rpc('models/describe', { provider, model: m.id })),
         );
+        if (stale()) return;
         batch.forEach((r, j) => {
           const cur = out[i + j];
           if (r.ok && cur) out[i + j] = { ...cur, ...r.value, sizeBytes: cur.sizeBytes };

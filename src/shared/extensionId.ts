@@ -1,8 +1,9 @@
-import { id } from '../../extension-key.json';
+import { id as pinnedId } from '../../extension-key.json';
 
 /**
- * WebHand's fixed extension ID, pinned by the manifest `key` (see scripts/gen-key.mjs).
- * It's the same wherever dist/ is loaded from, so OLLAMA_ORIGINS only has to be set once.
+ * This extension's ID. Unpacked builds are pinned by the manifest `key` (see
+ * scripts/gen-key.mjs); the Chrome Web Store assigns its own. Use the running one, so the
+ * OLLAMA_ORIGINS commands in the options page are right for either.
  */
-export const EXTENSION_ID: string = id;
+export const EXTENSION_ID: string = (typeof chrome !== 'undefined' && chrome.runtime?.id) || pinnedId;
 export const EXTENSION_ORIGIN = `chrome-extension://${EXTENSION_ID}`;

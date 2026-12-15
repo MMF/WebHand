@@ -27,9 +27,9 @@ export type ScriptStep =
   /** Decide the step from what the model was sent (e.g. coordinates from a screenshot note). */
   | { dynamic: (messages: ChatBody['messages']) => ScriptStep }
   /** Native tool calls (several = parallel calls in one reply). */
-  | { calls: { name: string; args?: Record<string, ScriptArg> }[]; text?: string; delayMs?: number }
+  | { calls: { name: string; args?: Record<string, ScriptArg> }[]; text?: string; delayMs?: number; thinking?: string }
   /** Plain text reply (also how JSON-fallback models "call" tools). */
-  | { text: string; delayMs?: number };
+  | { text: string; delayMs?: number; thinking?: string };
 
 export interface FakeOllama {
   url: string;
@@ -45,7 +45,9 @@ export interface FakeOllama {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const THINKING = { values: [false, 'low', 'medium', 'high', 'xhigh', 'max'], default: 'high' };
 
-export async function startFakeOllama(port = 0): Promise<FakeOllama> {
+/** `alias`: list the agent model under a realistic name (for README screenshots). */
+export async function startFakeOllama(port = 0, opts: { alias?: string } = {}): Promise<FakeOllama> {
+  const agentName = opts.alias ?? 'fake-agent:8b';
   let strict = false;
   const requests: ChatBody[] = [];
   let queue: ScriptStep[] = [];
@@ -95,19 +97,19 @@ export async function startFakeOllama(port = 0): Promise<FakeOllama> {
     if (req.url === '/api/tags') {
       json(200, {
         models: [
-          { name: 'fake-agent:8b', model: 'fake-agent:8b', size: 5_000_000_000, details: { parameter_size: '8B', quantization_level: 'Q4_K_M', family: 'fake' } },
+          { name: agentName, model: agentName, size: 5_000_000_000, details: { parameter_size: '8B', quantization_level: 'Q4_K_M', family: 'fake' } },
           { name: 'fake-vision:7b', model: 'fake-vision:7b', size: 6_000_000_000, details: { parameter_size: '7B' } },
         ],
       });
       return;
     }
     if (req.url === '/api/ps') {
-      json(200, { models: [{ name: 'fake-agent:8b', model: 'fake-agent:8b', context_length: 12288 }] });
+      json(200, { models: [{ name: agentName, model: agentName, context_length: 12288 }] });
       return;
     }
     if (req.url === '/api/show') {
       const { model } = JSON.parse(body) as { model: string };
-      if (!model.startsWith('fake-')) return json(404, { error: `model '${model}' not found` });
+      if (!model.startsWith('fake-') && model !== opts.alias) return json(404, { error: `model '${model}' not found` });
       if (model.includes('notools')) return json(200, { capabilities: ['completion'], model_info: { 'fake.context_length': 32768 } });
       // "*blind*": tools but no vision (dual-model tests).
       if (model.includes('blind')) return json(200, { capabilities: ['completion', 'tools'], model_info: { 'fake.context_length': 32768 } });
@@ -135,6 +137,12 @@ export async function startFakeOllama(port = 0): Promise<FakeOllama> {
       let step = queue.shift();
       if (step && 'dynamic' in step) step = step.dynamic(chat.messages);
       if (step && !('dynamic' in step)) {
+        if (step.thinking) {
+          for (const w of step.thinking.split(' ')) {
+            line({ message: { role: 'assistant', content: '', thinking: `${w} ` }, done: false });
+            await sleep(25);
+          }
+        }
         if (step.delayMs) await sleep(step.delayMs);
         if ('calls' in step) {
           let tool_calls;

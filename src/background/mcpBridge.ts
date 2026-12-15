@@ -40,6 +40,10 @@ async function sync(settings?: Settings): Promise<void> {
     return;
   }
   if (port) return;
+  if (!(await chrome.permissions.contains({ permissions: ['nativeMessaging'] }))) {
+    await setStatus('needs permission: turn the bridge off and on again in options');
+    return;
+  }
   try {
     port = chrome.runtime.connectNative(BRIDGE_HOST);
   } catch (err) {

@@ -1,8 +1,8 @@
 {
   "name": "webhand",
   "private": true,
-  "version": "0.1.0",
-  "description": "A Chrome side-panel browser agent powered by local Ollama / OpenAI-compatible models.",
+  "version": "1.0.0",
+  "description": "Browser agent in your side panel. Runs on local models (Ollama) or your own API key. Reads pages, acts, and asks before risky steps.",
   "type": "module",
   "scripts": {
     "icons": "node scripts/gen-icons.mjs",
@@ -11,10 +11,12 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "npm run build && playwright test",
+    "test:e2e": "npm run build:e2e && playwright test",
     "gen-key": "node scripts/gen-key.mjs",
     "mcp:install": "node mcp/install.mjs",
-    "mcp:server": "node mcp/server.mjs"
+    "mcp:server": "node mcp/server.mjs",
+    "build:e2e": "WEBHAND_E2E=1 npm run build",
+    "package": "node scripts/package.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",

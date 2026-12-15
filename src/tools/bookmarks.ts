@@ -7,6 +7,7 @@ export default defineTool({
   schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
   requiresApproval: false,
   async execute({ query }) {
+    if (!(await chrome.permissions.contains({ permissions: ['bookmarks'] }))) return { ok: false, error: { code: 'UNKNOWN', message: 'Bookmark search is turned off. The user can turn on "History and bookmarks" in WebHand options.' } };
     const found = (await chrome.bookmarks.search(query)).filter((b) => b.url).slice(0, 25);
     if (!found.length) return { ok: true, content: `No bookmarks match "${query}".`, summary: 'No matching bookmarks.' };
     const folderName = async (id?: string) => (id ? ((await chrome.bookmarks.get(id).catch(() => []))[0]?.title ?? '') : '');

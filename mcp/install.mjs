@@ -4,6 +4,7 @@
 //   npm run mcp:install -- --browser chromium|edge|brave|chrome-beta
 //   npm run mcp:install -- --dir <NativeMessagingHosts folder>   (any other place)
 //   npm run mcp:install -- --uninstall
+//   npm run mcp:install -- --id <extension id>   also allow this ID (e.g. the Chrome Web Store install)
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,6 +21,8 @@ const opt = (name) => {
 };
 
 const { id } = JSON.parse(fs.readFileSync(path.join(root, 'extension-key.json'), 'utf8'));
+// The pinned ID (unpacked builds) plus any --id given (the Web Store assigns its own).
+const ids = [id, ...args.flatMap((a, i) => (a === '--id' && args[i + 1] ? [args[i + 1]] : []))].filter((v, i, all) => /^[a-p]{32}$/.test(v) && all.indexOf(v) === i);
 const browser = opt('browser') ?? 'chrome';
 const home = os.homedir();
 const DIRS = {
@@ -83,7 +86,7 @@ fs.writeFileSync(
 fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(
   manifestPath,
-  `${JSON.stringify({ name: HOST_NAME, description: 'WebHand MCP bridge', path: launcher, type: 'stdio', allowed_origins: [`chrome-extension://${id}/`] }, null, 2)}\n`,
+  `${JSON.stringify({ name: HOST_NAME, description: 'WebHand MCP bridge', path: launcher, type: 'stdio', allowed_origins: ids.map((x) => `chrome-extension://${x}/`) }, null, 2)}\n`,
 );
 if (winKey && !opt('dir')) execFileSync('reg', ['add', winKey, '/ve', '/t', 'REG_SZ', '/d', manifestPath, '/f'], { stdio: 'ignore' });
 console.log(`Installed the WebHand native host for ${opt('dir') ? dir : browser}:

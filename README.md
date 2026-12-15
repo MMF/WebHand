@@ -1,19 +1,24 @@
 # WebHand
 
-**A browser agent for Chrome that runs entirely on your own machine.**
+**A browser agent for Chrome that runs on your own model: local by default.**
+
+![WebHand opening a folder: the model clicks, WebHand checks the result and reports back](docs/images/demo.gif)
 
 WebHand lives in Chrome's side panel. Ask it about the page you're on, or tell it what to do
 ("open the Security folder", "fill in this form", "save this table as CSV"). It reads the
 page, clicks, types, scrolls, switches tabs, and checks each step worked. It asks you before
 anything risky.
 
-It runs on **local models**: [Ollama](https://ollama.com), or any OpenAI-compatible server
-(LM Studio, llama.cpp, vLLM). **No cloud calls and no telemetry.** Your pages, prompts and
-history never leave your computer.
+By default it runs on a **local model** through [Ollama](https://ollama.com), and LM
+Studio, llama.cpp and vLLM work too. Then your pages, prompts and history never leave your
+computer. If you'd rather use a hosted model, bring your own API key for **Claude, OpenAI,
+DeepSeek, Gemini, Mistral, Groq, xAI or OpenRouter**. WebHand has **no server and no
+telemetry**: requests go straight from your browser to the provider you pick.
 
 ## How it works
 
-Everything runs on your computer. WebHand sits between you, your local model and the page.
+With a local model, everything runs on your computer. WebHand sits between you, the model
+and the page.
 
 ```mermaid
 flowchart LR
@@ -28,7 +33,7 @@ flowchart LR
       P <--> W
       W <-->|"reads the page outline<br/>clicks and types (trusted input)"| T
     end
-    M[("🦙 Local model<br/>Ollama · LM Studio · llama.cpp · vLLM")]
+    M[("🦙 Local model (default)<br/>Ollama · LM Studio · llama.cpp · vLLM")]
     V[("👁️ Vision model<br/>(optional)")]
     C["🔌 MCP client<br/>Claude Code · VS Code · Cursor"]
     U -->|"“Open the Security folder”"| P
@@ -36,33 +41,37 @@ flowchart LR
     W <-.->|"screenshots ⇄ descriptions"| V
     C <-.->|"MCP bridge (stdio + native messaging)"| W
   end
+  H[("☁️ Hosted API (optional, your key)<br/>Claude · OpenAI · DeepSeek · Gemini · …")]
+  W <-.->|"only if you choose it"| H
 ```
 
-Each task is a loop. WebHand reads the page, the local model picks one tool, WebHand runs
-it and reports what changed. Risky steps wait for you.
+Each task is a loop. WebHand reads the page, the model picks one tool, WebHand runs it and
+reports what changed. Risky steps wait for you. Here the folder is far down a long,
+virtualized list, so it isn't in the first outline:
 
 ```mermaid
 sequenceDiagram
   autonumber
   actor You
   participant WH as WebHand
-  participant LM as Local model
+  participant LM as Model
   participant Page as Web page
-  You->>WH: "Create a folder named Reports"
+  You->>WH: "Open the Security folder"
+  WH->>Page: read the page outline
+  Page-->>WH: [8] row "Documents", [9] row "Finance" ... (list continues)
+  WH->>LM: task + tools + outline (marked as untrusted data)
   loop until the model calls done
-    WH->>Page: read the page outline
-    Page-->>WH: [12] button "New", [13] row "Docs" ...
-    WH->>LM: task + tools + outline (marked as untrusted data)
-    LM-->>WH: tool call, e.g. click(ref 12)
+    LM-->>WH: tool call
+    Note over LM,WH: 1st: find("Security")<br/>2nd: click(ref 31)<br/>3rd: done(...)
     opt risky action, or site set to "Ask before acting"
       WH->>You: Approve? (target highlighted on the page)
       You-->>WH: Approve
     end
-    WH->>Page: trusted click, then wait until the page settles
-    Page-->>WH: what changed: new items, new tab, message
+    WH->>Page: run it: scroll the list, or a trusted click, then wait until the page settles
+    Page-->>WH: what changed: [31] button "Security" found / heading is now "Security", 6 items
     WH->>LM: tool result (or NO VISIBLE CHANGE)
   end
-  LM-->>WH: done("Created folder Reports")
+  LM-->>WH: done("Opened Security. It has 6 files.")
   WH-->>You: result card
 ```
 
@@ -72,8 +81,10 @@ sequenceDiagram
 
 - [How it works](#how-it-works)
 - [Highlights](#highlights)
+- [Screenshots](#screenshots)
 - [Quick start](#quick-start)
 - [Model setup](#model-setup)
+- [Hosted providers](#hosted-providers)
 - [Using WebHand](#using-webhand)
 - [Tools](#tools)
 - [Safety model](#safety-model)
@@ -84,7 +95,10 @@ sequenceDiagram
 
 ## Highlights
 
-- **Local by design.** It talks only to the model server you configure (localhost by default).
+- **Local by default.** Ollama on your machine is the default. Hosted APIs are opt-in, with
+  your own key, and the options page says plainly what is sent to them.
+- **Your choice of model.** Ollama, LM Studio, llama.cpp, vLLM, Claude, OpenAI, DeepSeek,
+  Gemini, Mistral, Groq, xAI, OpenRouter, or any OpenAI-compatible URL.
 - **Acts like a person.** It uses trusted mouse and keyboard input through the Chrome
   DevTools Protocol, so it works on React and Vue apps, virtualized lists and shadow DOM.
   It waits for the page to settle and verifies every action.
@@ -102,9 +116,22 @@ sequenceDiagram
 - **MCP bridge.** Claude Code or any MCP client can drive your browser through WebHand, with
   the same permissions and approvals.
 
+## Screenshots
+
+| | |
+|---|---|
+| ![Acting: the agent opened the Finance folder and summarized it](docs/images/result.png) | ![Asking: a read-only summary of the article on screen](docs/images/ask.png) |
+| **Act.** One tool per step, each step checked. | **Ask.** Read-only questions about the page. |
+| ![A purchase waits for approval; the button is highlighted on the page](docs/images/approval.png) | ![Options: pick a local or hosted provider](docs/images/options.png) |
+| **Approvals.** Buying, sending and deleting always ask first. | **Providers.** Local by default; hosted APIs show a privacy notice. |
+
+The images are generated by `DOCS_MEDIA=1 npx playwright test docs-media` against
+neutral demo pages and a scripted model.
+
 ## Quick start
 
-Requirements: Node 20+, Chrome (or Chromium, Edge, Brave), and a local model server.
+Requirements: Node 20+, Chrome (or Chromium, Edge, Brave), and a local model server or an
+API key for a hosted one.
 
 ```sh
 git clone https://github.com/MMF/WebHand.git
@@ -153,9 +180,9 @@ To allow only WebHand instead of every extension, use
 Models of 7B or more with native tool calling work best. The options page tags each
 installed model with `tools`, `vision` and `thinking`, as reported by Ollama.
 
-### Other servers
+### Other local servers
 
-Choose **OpenAI-compatible** in the options page and set the base URL:
+Pick the server in **Provider** in the options page; the base URL is filled in for you:
 
 | Server | Base URL |
 |---|---|
@@ -166,12 +193,43 @@ Choose **OpenAI-compatible** in the options page and set the base URL:
 These servers don't report capabilities. Set **Accepts images: Yes** on a vision model in
 the options page.
 
+## Hosted providers
+
+Pick one under **Hosted APIs** in **Provider**, paste your API key (**Get a key ↗** opens
+the provider's key page), and click **Test connection**.
+
+| Provider | API | Notes |
+|---|---|---|
+| Claude (Anthropic) | Messages API, through the official `@anthropic-ai/sdk` | Context size, vision, thinking modes and effort levels come from the Models API. Thinking, effort, prompt caching and refusal fallbacks are used when the model supports them |
+| OpenAI | `https://api.openai.com/v1` | |
+| DeepSeek | `https://api.deepseek.com/v1` | |
+| Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | Gemini's OpenAI-compatible endpoint |
+| Mistral | `https://api.mistral.ai/v1` | |
+| Groq | `https://api.groq.com/openai/v1` | |
+| xAI | `https://api.x.ai/v1` | |
+| OpenRouter | `https://openrouter.ai/api/v1` | Hundreds of models behind one key |
+| Custom | any OpenAI-compatible URL | |
+
+What to know:
+
+- **Privacy.** With a hosted provider, your messages, page outlines, page text and
+  screenshots are sent to that provider and handled under its terms. Passwords are never
+  read or typed. The options page and the panel both say when the provider isn't local.
+- **Keys** are stored only in this browser (`chrome.storage.local`) and sent only to their
+  own provider. Each provider keeps its own key when you switch.
+- **Cost.** Usage is billed to your account at the provider. An agent task makes one
+  request per step.
+- **Differences between servers.** If a server rejects a field (temperature, streaming
+  usage, JSON schema output), WebHand retries without it and remembers that for the model.
+  Context size and image support are read from the provider when it reports them;
+  otherwise set **Accepts images** and `num_ctx` yourself.
+
 ### Context window
 
 The context window is the **smallest** of three values:
 
 - your `num_ctx` setting;
-- the model's maximum, from `/api/show`;
+- the model's maximum, from `/api/show` (or the provider's model list or Models API);
 - what Ollama actually loaded, from `/api/ps`.
 
 Nothing is keyed on model names, so brand-new models work without code changes. Hover the
@@ -269,8 +327,8 @@ arguments are validated before a tool runs.
 | `extract_data` | JSON that matches a schema you give, using structured output, then validated | No |
 | `extract_table` | A table or ARIA grid as CSV or JSON (header row as keys) | No |
 | `read_pdf` | Text of the PDF in the tab or at a URL, by page range | No |
-| `search_history` | Searches your browsing history by title or URL | No |
-| `bookmarks` | Searches your bookmarks by title or URL | No |
+| `search_history` | Searches your browsing history by title or URL. Off until you turn on "history and bookmarks" in options | No |
+| `bookmarks` | Searches your bookmarks by title or URL. Same switch | No |
 | `read_console` | Console messages and uncaught errors, filtered by level and regex | No |
 | `read_network` | Network requests with status, type, size and time, filtered by URL, status (`404`, `5xx`) or failed only | No |
 
@@ -378,9 +436,12 @@ MCP client ⇄ stdio ⇄ mcp/server.mjs ⇄ private Unix socket (~/.webhand/brid
    npm run mcp:install                                 # Google Chrome
    npm run mcp:install -- --browser chromium           # or edge, brave, chrome-beta
    npm run mcp:install -- --uninstall
+   npm run mcp:install -- --id <extension id>          # also allow a Web Store install
    ```
-2. In WebHand options → **Developer tools**, turn on **MCP bridge**. The status should read
-   "connected".
+   The pinned ID of unpacked builds is always allowed. A copy installed from the Chrome Web
+   Store has another ID (shown in `chrome://extensions`); pass it with `--id`.
+2. In WebHand options → **Advanced features**, turn on **MCP bridge** and allow the
+   permission Chrome asks for. The status should read "connected".
 3. Add the server to your MCP client (the installer prints the full paths):
 
    **Claude Code**
@@ -429,7 +490,8 @@ The host and server are plain Node scripts with no dependencies.
 npm run dev         # Vite with hot reload (load dist/ once as above)
 npm run typecheck
 npm test            # unit tests (Vitest)
-npm run test:e2e    # builds, then runs Playwright against the unpacked extension
+npm run test:e2e    # test build, then Playwright against the unpacked extension
+npm run package     # Chrome Web Store zip in release/ (no manifest key)
 ```
 
 The end-to-end tests load the real extension in Chromium and talk to a **fake Ollama
@@ -448,7 +510,7 @@ Real-model checks include:
 
 - page Q&A;
 - reading text that exists only in a screenshot;
-- finding a folder in a virtualized SharePoint-like list;
+- finding a folder in a long, virtualized file list;
 - a create-and-rename flow across tabs;
 - reading a PDF that contains a prompt injection;
 - debugging a broken page from its console and network log;

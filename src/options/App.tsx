@@ -68,7 +68,7 @@ export function App() {
         <img src="/icons/icon-48.png" alt="" className="h-9 w-9" />
         <div>
           <h1 className="text-lg font-semibold">WebHand</h1>
-          <p className="text-zinc-500">Local models only. Nothing leaves this machine except calls to the server you configure.</p>
+          <p className="text-zinc-500">Your own model, local by default. WebHand has no server: requests go only to the model provider you choose.</p>
         </div>
       </header>
 
@@ -108,7 +108,7 @@ export function App() {
         <Card id="schedules" title="Scheduled tasks">
           <SchedulesSection />
         </Card>
-        <Card id="developer" title="Developer tools">
+        <Card id="developer" title="Advanced features">
           <DeveloperSection draft={draft} bridgeStatus={bridgeStatus} onChange={(patch) => setDraft({ ...draft, ...patch })} />
         </Card>
         <Card id="data" title="Your data">

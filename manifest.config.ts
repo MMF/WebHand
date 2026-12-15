@@ -2,6 +2,9 @@ import { defineManifest } from '@crxjs/vite-plugin';
 import pkg from './package.json' with { type: 'json' };
 import extKey from './extension-key.json' with { type: 'json' };
 
+/** Features the user turns on in options: search_history/bookmarks, and the MCP bridge. */
+export const OPTIONAL_PERMISSIONS: chrome.runtime.ManifestOptionalPermission[] = ['history', 'bookmarks', 'nativeMessaging'];
+
 const icons = {
   16: 'icons/icon-16.png',
   32: 'icons/icon-32.png',
@@ -22,11 +25,7 @@ export default defineManifest({
   side_panel: { default_path: 'src/sidepanel/index.html' },
   options_ui: { page: 'src/options/index.html', open_in_tab: true },
   background: { service_worker: 'src/background/index.ts', type: 'module' },
-  // tabs: read URL/title of the active tab. scripting: inject into tabs opened before
-  // install. debugger: full-page screenshots (and trusted input from phase 3).
-  // <all_urls>: read pages, capture screenshots, reach any configured model server.
-  // Phase 6: offscreen + clipboardWrite (clipboard_write, read_pdf), history and bookmarks
-  // (search tools), contextMenus, alarms + notifications (scheduled tasks).
+  // Why each permission is needed: store/PERMISSIONS.md (local) and docs/PRIVACY.md.
   permissions: [
     'sidePanel',
     'storage',
@@ -37,15 +36,17 @@ export default defineManifest({
     'debugger',
     'offscreen',
     'clipboardWrite',
-    'history',
-    'bookmarks',
     'contextMenus',
     'alarms',
     'notifications',
-    // Phase 7: download tool, MCP bridge (native messaging host).
     'downloads',
-    'nativeMessaging',
+    ...(process.env.WEBHAND_E2E ? OPTIONAL_PERMISSIONS : []),
   ],
+  // Asked for only when the user turns the feature on in options. The E2E build grants them
+  // at install, because automation can't click Chrome's permission prompt.
+  ...(process.env.WEBHAND_E2E
+    ? { optional_permissions: [] as chrome.runtime.ManifestOptionalPermission[] }
+    : { optional_permissions: OPTIONAL_PERMISSIONS }),
   host_permissions: ['<all_urls>'],
   content_scripts: [
     {
