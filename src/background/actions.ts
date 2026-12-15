@@ -249,8 +249,10 @@ export function createActionDriver(tabId: number, opts: DriverOptions): ActionDr
 
   /** Glide the visible cursor to a point before a pointer action (purely visual). */
   const cursor = async (op: 'move' | 'click' | 'type', at: { x: number; y: number } | { ref: number }) => {
-    if (!opts.cursor?.enabled || signal.aborted) return;
-    await send({ type: 'page/cursor', op, ...at, durationMs: opts.cursor.ms }).catch(() => {});
+    if (signal.aborted) return;
+    // Without the visible cursor this still tells the page to keep its Stop button out of the way.
+    const visible = opts.cursor?.enabled ?? false;
+    await send({ type: 'page/cursor', op, ...at, durationMs: visible ? (opts.cursor?.ms ?? 300) : 0, visible }).catch(() => {});
   };
 
   const resolvePoint = async (x: number, y: number): Promise<HitTestResult> => {

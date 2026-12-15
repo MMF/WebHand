@@ -21,14 +21,22 @@ chrome.runtime.onConnect.addListener((port) => {
   handleChatPort(port);
 });
 
-chrome.commands.onCommand.addListener((command) => {
-  if (command !== 'kill-switch') return;
+/** Kill switch: Alt+Shift+S, or the Stop button on the page's glow. */
+function killSwitch(): void {
   stopAll();
   const msg: WorkerToPanel = { type: 'killed' };
   for (const p of panelPorts) p.postMessage(msg);
+}
+
+chrome.commands.onCommand.addListener((command) => {
+  if (command === 'kill-switch') killSwitch();
 });
 
-chrome.runtime.onMessage.addListener((msg: unknown, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg: unknown, sender, sendResponse) => {
+  if (typeof msg === 'object' && msg !== null && (msg as { type?: unknown }).type === 'agent/stop' && sender.tab) {
+    killSwitch();
+    return false;
+  }
   if (!isRpcRequest(msg)) return false;
   void handleRpc(msg).then(sendResponse);
   return true; // async response

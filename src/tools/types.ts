@@ -146,8 +146,10 @@ export interface AgentTabs {
   switchTo(tabId: number): Promise<PageDriver>;
   /** Open a new tab in the agent's group (phase 4 tabs_create). */
   open(url: string, active: boolean): Promise<AgentTab>;
-  /** Close one of the agent's tabs (never the last one). */
+  /** Close a tab the agent opened (never the user's starting tab). */
   close(tabId: number): Promise<void>;
+  /** Wait until a tab has finished loading (capped). */
+  waitForLoad(tabId: number): Promise<void>;
 }
 
 export interface Tool<A = ToolArgs> {

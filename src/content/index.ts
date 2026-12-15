@@ -20,7 +20,7 @@ import {
   waitFor,
   wheelPoint,
 } from './actions';
-import { clearOverlay, clickRipple, hideCursor, highlight, moveCursor, setGlow, showMarks } from './overlay';
+import { clearOverlay, clickRipple, hideCursor, highlight, moveCursor, setGlow, showMarks, busy } from './overlay';
 import { fingerprintOf, RefRegistry } from './refs';
 import { snapshotTree, type Geometry } from './snapshot';
 import { extractText } from './text';
@@ -136,6 +136,8 @@ if (!g.__localpilotContent) {
           hideCursor();
           return true;
         }
+        busy();
+        if (req.visible === false) return true;
         let x = req.x ?? 0;
         let y = req.y ?? 0;
         if (req.ref !== undefined) {

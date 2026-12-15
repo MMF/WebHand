@@ -23,26 +23,48 @@ function ensureLayer(): HTMLElement {
     .mark .tag{background:#4f46e5;color:#fff;transform:none;border-radius:0 0 3px 0}
     #g{position:fixed;inset:0;display:none;box-shadow:inset 0 0 0 3px rgba(79,70,229,.85),inset 0 0 24px 6px rgba(79,70,229,.35);animation:p 2s ease-in-out infinite}
     #g.on{display:block}
-    #gl{position:fixed;top:6px;right:8px;font:600 11px/1.4 system-ui,sans-serif;background:#4f46e5;color:#fff;padding:2px 8px;border-radius:9px}
+    #gl{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;font:600 12px/1.4 system-ui,sans-serif;background:#4f46e5;color:#fff;padding:4px 4px 4px 12px;border-radius:999px;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+    #stop{pointer-events:auto;cursor:pointer;font:inherit;border:0;border-radius:999px;background:#fff;color:#4f46e5;padding:2px 10px}
+    #stop:hover{background:#eef}
+    #stop.busy{pointer-events:none}
     @keyframes p{50%{box-shadow:inset 0 0 0 3px rgba(79,70,229,.55),inset 0 0 14px 3px rgba(79,70,229,.2)}}
     @media (prefers-reduced-motion:reduce){#g{animation:none}}
     #c{position:fixed;left:0;top:0;width:22px;height:22px;display:none;transition-property:transform;transition-timing-function:cubic-bezier(.3,.7,.3,1);filter:drop-shadow(0 1px 2px rgba(0,0,0,.45));will-change:transform}
     #c.on{display:block}
     .rip{position:fixed;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;border:2px solid #4f46e5;background:rgba(79,70,229,.18);animation:r .45s ease-out forwards}
     @keyframes r{from{transform:scale(.3);opacity:1}to{transform:scale(1.3);opacity:0}}
-  </style><div id="g"><span id="gl">LocalPilot is working · Alt+Shift+S to stop</span></div><div id="l"></div><div id="rp"></div>
+  </style><div id="g"><span id="gl">LocalPilot is working<button id="stop" type="button" title="Stop the agent (Alt+Shift+S)">■ Stop</button></span></div><div id="l"></div><div id="rp"></div>
   <svg id="c" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 2l15 8.2-6.6 1.7L8.3 18z" fill="#4f46e5" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
   (document.documentElement ?? document.body).appendChild(host);
   layer = root.getElementById('l');
   glowEl = root.getElementById('g');
   cursorEl = root.getElementById('c');
   rippleLayer = root.getElementById('rp');
+  stopEl = root.getElementById('stop');
+  stopEl?.addEventListener('click', (e) => {
+    // Only a real user click: the agent's own CDP clicks are kept off it by busy().
+    if (!e.isTrusted) return;
+    e.stopPropagation();
+    void chrome.runtime.sendMessage({ type: 'agent/stop' }).catch(() => {});
+  });
   if (!layer) throw new Error('overlay layer missing');
   if (glowOn) glowEl?.classList.add('on');
   return layer;
 }
 
 let glowEl: HTMLElement | null = null;
+let stopEl: HTMLElement | null = null;
+let busyTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * The agent is about to send real input: make the Stop button click-through for a moment,
+ * so an agent click that lands on it reaches the page instead of stopping the task.
+ */
+export function busy(ms = 2500): void {
+  stopEl?.classList.add('busy');
+  clearTimeout(busyTimer);
+  busyTimer = setTimeout(() => stopEl?.classList.remove('busy'), ms);
+}
 let cursorEl: HTMLElement | null = null;
 let rippleLayer: HTMLElement | null = null;
 let cursorAt: { x: number; y: number } | null = null;

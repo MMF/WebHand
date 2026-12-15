@@ -121,7 +121,7 @@ export type ContentRequest =
   /** Editable fields nearest to a ref. */
   | { type: 'page/nearbyEditables'; ref: number }
   /** Agent cursor: move (animated), click ripple, typing highlight, hide. */
-  | { type: 'page/cursor'; op: 'move' | 'click' | 'type' | 'hide'; x?: number; y?: number; ref?: number; durationMs?: number }
+  | { type: 'page/cursor'; visible?: boolean; op: 'move' | 'click' | 'type' | 'hide'; x?: number; y?: number; ref?: number; durationMs?: number }
   | { type: 'page/setFiles'; ref: number; files: { name: string; type: string; data: string }[] }
   | { type: 'page/focus'; ref: number; clear: boolean }
   | { type: 'page/value'; ref: number }

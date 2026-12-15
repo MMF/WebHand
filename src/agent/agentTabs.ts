@@ -69,7 +69,8 @@ export class AgentTabSet implements AgentTabs {
           return true;
         }
         // windowId matters: the default is the last-focused window, which may be a popup.
-        this.groupId = await chrome.tabs.group({ tabIds: [start.id ?? this.current, ...newIds], createProperties: { windowId: start.windowId } });
+        const ids = [...new Set([start.id ?? this.current, ...newIds])] as [number, ...number[]];
+        this.groupId = await chrome.tabs.group({ tabIds: ids, createProperties: { windowId: start.windowId } });
         await chrome.tabGroups?.update(this.groupId, { title: 'LocalPilot', color: 'purple' }).catch(() => {});
       } else {
         await chrome.tabs.group({ groupId: this.groupId, tabIds: newIds });
@@ -82,10 +83,21 @@ export class AgentTabSet implements AgentTabs {
     }
   }
 
+  /** Badge + glow on the tab the agent is acting in; the first time, also its tab group. */
   async mark(id = this.current): Promise<void> {
     if (this.marked.has(id)) return;
     this.marked.add(id);
     await markAgentTab(id, true);
+    if (this.groupId === undefined) await this.group([id]);
+  }
+
+  async waitForLoad(tabId: number): Promise<void> {
+    const until = Date.now() + 15_000;
+    while (Date.now() < until) {
+      const t = await chrome.tabs.get(tabId).catch(() => null);
+      if (!t || t.status === 'complete') return;
+      await new Promise((r) => setTimeout(r, 150));
+    }
   }
 
   async list(): Promise<AgentTab[]> {
@@ -128,7 +140,7 @@ export class AgentTabSet implements AgentTabs {
 
   async close(tabId: number): Promise<void> {
     if (!this.ids.includes(tabId)) throw new LocalPilotError({ code: 'NO_TAB', message: `Tab ${tabId} is not one of your tabs, so it can't be closed.` });
-    if (this.ids.length === 1) throw new LocalPilotError({ code: 'NO_TAB', message: 'That is your only tab; it stays open.' });
+    if (tabId === this.ids[0]) throw new LocalPilotError({ code: 'NO_TAB', message: "That is the user's own tab, where the task started; it stays open." });
     await this.drivers.get(tabId)?.act.dispose().catch(() => {});
     this.drivers.delete(tabId);
     this.marked.delete(tabId);

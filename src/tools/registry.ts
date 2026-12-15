@@ -5,6 +5,9 @@ import done from './done';
 import drag from './drag';
 import handleDialog from './handleDialog';
 import switchTab from './switchTab';
+import tabsClose from './tabsClose';
+import tabsCreate from './tabsCreate';
+import tabsList from './tabsList';
 import updatePlan from './updatePlan';
 import uploadFile from './uploadFile';
 import zoom from './zoom';
@@ -27,7 +30,7 @@ export const READ_TOOLS: readonly Tool[] = [readPage, getText, find, screenshot,
 /** Tools that act on the page. */
 export const ACTION_TOOLS: readonly Tool[] = [click, typeText, keyPress, formInput, scroll, hover, drag, uploadFile, handleDialog, navigate, reload, wait];
 /** Moving between the agent's own tabs. */
-export const TAB_TOOLS: readonly Tool[] = [switchTab];
+export const TAB_TOOLS: readonly Tool[] = [tabsList, switchTab, tabsCreate, tabsClose];
 /** Talking to the user and finishing. */
 export const TASK_TOOLS: readonly Tool[] = [askUser, updatePlan, done];
 

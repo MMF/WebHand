@@ -83,7 +83,7 @@ LM Studio `http://localhost:1234/v1`, llama.cpp `http://localhost:8080/v1` (star
   reach items), `screenshot`, `zoom` (full-resolution crop of one element or region;
   cheaper than a screenshot). Acting: `click`, `type`, `key_press`, `form_input`, `scroll`,
   `hover`, `drag`, `upload_file`, `handle_dialog`, `navigate`, `reload`, `wait`. Tabs:
-  `switch_tab`. Task:
+  `tabs_list`, `switch_tab`, `tabs_create`, `tabs_close`. Task:
   `ask_user` (question with buttons, for sign-ins, CAPTCHAs, 2FA and ambiguous choices),
   `update_plan` (checklist at the top of the reply), `done` (ends the task with a result
   card).
@@ -125,7 +125,13 @@ LM Studio `http://localhost:1234/v1`, llama.cpp `http://localhost:8080/v1` (star
 - **Passwords are never typed.** The field is highlighted and the agent asks you to type it.
 - **📌 Pin a tab** (button by the tab name above the input). The agent stays on that tab even
   if you switch tabs; the footer shows its title.
-- **Stop** (or Alt+Shift+S) takes effect before the next step. The log shows what ran,
+- **The agent's tabs.** On its first action the agent's tab joins a purple **LocalPilot** tab
+  group (or stays in your group, if it was already in one). Tabs it opens join it too. Tab
+  tools only see and touch these tabs. Your other tabs are never listed, and the tab where
+  the task started is never closed.
+- **Stop** (side panel button, Alt+Shift+S, or **■ Stop** on the pill at the bottom of the
+  page while it works) takes effect before the next step. Agent clicks can't hit the pill:
+  it ignores input for a moment around every agent action. The log shows what ran,
   what was stopped mid-way, and what never ran.
 - **Resume.** Tasks are saved after every step. If Chrome suspends the background worker
   mid-task, a banner offers Resume or Dismiss.
@@ -200,7 +206,7 @@ that the image truly reaches the model (it must read text drawn only on a canvas
 tool calling, and the phase 3 benchmark: "open the Security folder" on the SharePoint-like
 fixture (virtualized list, SPA navigation).
 
-## Known limitations (phase 3)
+## Known limitations (phase 4)
 
 - While the debugger is attached (during a task), Chrome shows its "is debugging this
   browser" bar. If you close that bar or open DevTools on the tab, the agent falls back to
