@@ -28,21 +28,13 @@ your own key. Here is **"Open the Security folder"**, step by step:
 
 **1. Find.** The folder is far down a long list, so the model searches for it first.
 
-![Step 1: the model calls find("Security") and gets the folder's ref back](docs/images/how-1-find.png)
-
 **2. Act and check.** The model clicks the folder. WebHand reports what changed: the heading
 is now "Security", with six files.
 
-![Step 2: the click opens the folder; WebHand reports the new heading and items](docs/images/how-2-click.png)
-
 **3. Done.** The model confirms the result and the panel shows a summary card.
 
-![Step 3: task complete, with a summary of the folder](docs/images/how-3-done.png)
-
 If a step is risky (deleting, sending, buying, downloading), WebHand stops and highlights
-the target on the page until you approve or deny it:
-
-![A purchase waits for approval, with the button highlighted on the page](docs/images/approval.png)
+the target on the page until you approve or deny it.
 
 ---
 
