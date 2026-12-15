@@ -91,7 +91,12 @@ LM Studio `http://localhost:1234/v1`, llama.cpp `http://localhost:8080/v1` (star
   – not run.
 - **Tools.** Reading: `read_page`, `get_text`, `find` (scrolls long and virtualized lists to
   reach items), `screenshot`, `zoom` (full-resolution crop of one element or region;
-  cheaper than a screenshot). Acting: `click`, `type`, `key_press`, `form_input`, `scroll`,
+  cheaper than a screenshot), `look` (a visual question, answered by the model or the vision
+  model), `extract_data` (JSON matching a schema you give, using the server's structured
+  output and validated), `read_pdf` (text of the PDF in the tab or at a URL, by page range),
+  `search_history` and `bookmarks` (your browser history and bookmarks). Also: `select_text`,
+  `clipboard_write` (asks in Ask mode), and `notes` (a scratchpad that stays visible to the
+  model even after old steps are trimmed). Acting: `click`, `type`, `key_press`, `form_input`, `scroll`,
   `hover`, `drag`, `upload_file`, `handle_dialog`, `navigate`, `reload`, `wait`. Tabs:
   `tabs_list`, `switch_tab`, `tabs_create`, `tabs_close`. Task:
   `ask_user` (question with buttons, for sign-ins, CAPTCHAs, 2FA and ambiguous choices),
@@ -133,6 +138,28 @@ LM Studio `http://localhost:1234/v1`, llama.cpp `http://localhost:8080/v1` (star
   next action (e.g. "Delete 1 item?" → Delete), and the card says so. Deny, and the model is
   told not to retry or work around it.
 - **Passwords are never typed.** The field is highlighted and the agent asks you to type it.
+- **Act / Ask switch** (next to the thinking level). *Ask* is Page Q&A: the model reads and
+  answers but gets no action tools at all.
+- **"/" shortcuts.** Save prompts in options → Shortcuts. Type `/` in the panel for
+  autocomplete. Text after the name is added (`/summarize in French`). The message shows
+  the `/name` badge, and expands to the full prompt.
+- **Workflow recording.** Press ⏺, do the task yourself, then press Stop recording. Clicks,
+  typing, checkboxes, keys, submits, selections and navigations are captured as steps by
+  role and name, each with a small screenshot. Only real user input is recorded, and a
+  password is recorded as "ask the user", never its value. Review the steps and save them as
+  a shortcut. Running it gives the agent the steps *as a guide*, so it adapts when the page
+  has changed. Options → Recorded workflows shows the steps and screenshots.
+- **Scheduled tasks** (options → Scheduled tasks): a prompt or `/shortcut`, once, hourly,
+  daily or weekly, optionally on a start page (opened in a background tab and closed after).
+  Runs use `chrome.alarms` and work unattended: anything that needs approval, or a question
+  to you, is skipped and reported. The status reads "needs you", the chat is saved to
+  history with ⏰, and a Chrome notification shows the result. "Run now" tests a schedule.
+- **History** (clock button). Every chat is saved locally in IndexedDB. You can search
+  across titles and answers, reopen and continue a chat, and export Markdown or JSON.
+  Options → Your data exports or clears everything.
+- **Right-click menu:** "Ask LocalPilot about this page / “selection” / this image" and
+  "Summarize this page". The panel opens in Page Q&A mode. Images are attached to the
+  question, or described by the vision model in dual-model mode.
 - **📌 Pin a tab** (button by the tab name above the input). The agent stays on that tab even
   if you switch tabs; the footer shows its title.
 - **The agent's tabs.** On its first action the agent's tab joins a purple **LocalPilot** tab
@@ -216,7 +243,7 @@ that the image truly reaches the model (it must read text drawn only on a canvas
 tool calling, and the phase 3 benchmark: "open the Security folder" on the SharePoint-like
 fixture (virtualized list, SPA navigation).
 
-## Known limitations (phase 5)
+## Known limitations (phase 6)
 
 - While the debugger is attached (during a task), Chrome shows its "is debugging this
   browser" bar. If you close that bar or open DevTools on the tab, the agent falls back to
@@ -231,5 +258,9 @@ fixture (virtualized list, SPA navigation).
   action only, on the same site, and only for targets inside a dialog.
 - In dual-model mode the vision model's description is only as good as that model. Small
   vision models misread dense UIs, so the agent still prefers refs from the outline.
-- The conversation lives in session storage and is cleared when the browser closes;
-  searchable history comes in phase 6.
+- Scheduled tasks run only while Chrome is open (missed runs aren't replayed), and each can
+  take up to 10 minutes. They use your default model and thinking level.
+- Recording ignores events that pages fire from scripts. That's on purpose, but it means a
+  few custom widgets that only react to synthetic events won't show up as steps.
+- `read_pdf` reads text PDFs (pdf.js in an offscreen document); scanned PDFs have no text,
+  so use `look` / `screenshot`.

@@ -55,6 +55,8 @@ export interface ChatRequest {
   tools?: ToolSpec[];
   /** Omitted = let the server decide. Validate with resolveThink() first. */
   think?: ThinkValue;
+  /** Structured output: the reply must be JSON matching this schema. */
+  format?: Record<string, unknown>;
 }
 
 export interface ChatStats {

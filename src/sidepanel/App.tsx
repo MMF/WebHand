@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ComposeRequest } from '../background/contextMenu';
+import { getRecording, stepsToText } from '../shared/recordings';
+import { expandShortcut, parseSlash } from '../shared/shortcuts';
+import { HistoryView } from './components/HistoryView';
+import { SaveRecording } from './components/SaveRecording';
+import { useCompose } from './hooks/useCompose';
+import { useRecordingState } from './hooks/useRecordingState';
+import { useShortcuts } from './hooks/useShortcuts';
 import { ErrorCallout } from '../ui/ErrorCallout';
 import { Composer } from './components/Composer';
 import { Header } from './components/Header';
@@ -13,7 +21,19 @@ import { acceptsImages } from '../agent/vision';
 
 export function App() {
   const { settings, models, info, error, loading, refresh, selectModel } = useModels();
-  const { messages, busy, send, stop, clear, answer, answerUser, interrupted, resume, dismissInterrupted } = useChat();
+  const chat = useChat();
+  const { messages, busy, send, stop, clear, answer, answerUser, interrupted, resume, dismissInterrupted } = chat;
+  const shortcuts = useShortcuts();
+  const recording = useRecordingState();
+  const [showHistory, setShowHistory] = useState(false);
+  const [mode, setModeState] = useState<'act' | 'ask'>(() => (localStorage.getItem('lp-mode') === 'ask' ? 'ask' : 'act'));
+  const setMode = (m: 'act' | 'ask') => {
+    setModeState(m);
+    localStorage.setItem('lp-mode', m);
+  };
+  const [images, setImages] = useState<string[]>([]);
+  const [incoming, setIncoming] = useState<{ text: string; nonce: number } | null>(null);
+  const [savedNote, setSavedNote] = useState<string | null>(null);
   const handlers = useMemo(() => ({ onAnswer: answer, onUserAnswer: answerUser }), [answer, answerUser]);
   const { tab, pinned, togglePin } = useTargetTab();
   const site = useSiteMode(tab?.url);
@@ -25,6 +45,40 @@ export function App() {
   const vision = settings ? acceptsImages(model, info ?? undefined, settings) || Boolean(settings.visionModel && settings.visionModel !== model) : false;
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+
+  /** Send, expanding "/shortcut extra" into its prompt (+ recorded steps as a guide). */
+  const sendText = useCallback(
+    async (text: string, screenshot: boolean, opts: { mode?: 'act' | 'ask'; images?: string[] } = {}) => {
+      stick.current = true;
+      const hit = parseSlash(text, shortcuts);
+      let content = text;
+      if (hit) {
+        const rec = hit.shortcut.recordingId ? await getRecording(hit.shortcut.recordingId) : undefined;
+        content = expandShortcut(hit.shortcut, hit.extra, rec ? stepsToText(rec.steps) : undefined);
+      }
+      const imgs = opts.images ?? images;
+      setImages([]);
+      setShowHistory(false);
+      await send(content, { model, think, screenshot, tabId: pinned?.id, mode: opts.mode ?? mode, ...(hit ? { shortcut: hit.shortcut.name } : {}), ...(imgs.length ? { images: imgs } : {}) });
+    },
+    [shortcuts, images, send, model, think, pinned, mode],
+  );
+
+  // Right-click menu → prefill (or send) a Page Q&A question.
+  const onCompose = useCallback(
+    (req: ComposeRequest) => {
+      setShowHistory(false);
+      if (req.autoSend && model) void sendText(req.text, false, { mode: req.mode, images: req.images ?? [] });
+      else {
+        setImages(req.images ?? []);
+        setMode(req.mode);
+        setIncoming({ text: req.text, nonce: Date.now() });
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [model, sendText],
+  );
+  useCompose(onCompose);
 
   // Follow the stream unless the user scrolled up to read.
   useEffect(() => {
@@ -40,7 +94,11 @@ export function App() {
         loading={loading}
         onModel={selectModel}
         onRefresh={() => void refresh()}
-        onNewChat={clear}
+        onNewChat={() => {
+          setShowHistory(false);
+          clear();
+        }}
+        onHistory={() => setShowHistory((v) => !v)}
         site={site.host ? { host: site.host, mode: site.mode } : null}
         onSiteMode={site.setMode}
       />
@@ -57,7 +115,35 @@ export function App() {
           </button>
         </div>
       )}
+      {chat.recorded && (
+        <SaveRecording
+          recording={chat.recorded}
+          onDone={(name) => {
+            chat.clearRecorded();
+            setSavedNote(name ? `Saved as /${name}. Type /${name} to run it.` : null);
+          }}
+        />
+      )}
+      {(savedNote || chat.recordError) && (
+        <div className="flex items-center gap-2 border-b border-zinc-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800 dark:border-zinc-800 dark:bg-emerald-950/40 dark:text-emerald-300" data-testid="panel-note">
+          <span className="flex-1">{savedNote ?? `Could not record: ${chat.recordError}`}</span>
+          <button type="button" onClick={() => setSavedNote(null)} aria-label="Dismiss">
+            ✕
+          </button>
+        </div>
+      )}
+      {showHistory && (
+        <HistoryView
+          currentId={chat.conversationId}
+          onOpen={(c) => {
+            chat.open(c);
+            setShowHistory(false);
+          }}
+          onClose={() => setShowHistory(false)}
+        />
+      )}
       <div
+        hidden={showHistory}
         ref={scroller}
         className="min-w-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto px-3 py-3"
         data-testid="message-list"
@@ -94,11 +180,19 @@ export function App() {
         thinkOptions={thinkOptions(info ?? undefined)}
         think={think}
         onThink={setThink}
-        onSend={(text, screenshot) => {
-          stick.current = true;
-          void send(text, { model, think, screenshot, tabId: pinned?.id });
-        }}
+        onSend={(text, screenshot) => void sendText(text, screenshot)}
         onStop={stop}
+        shortcuts={shortcuts}
+        mode={mode}
+        onMode={setMode}
+        recording={recording}
+        onRecord={() => {
+          if (tab?.id !== undefined) chat.startRecording(tab.id);
+        }}
+        onStopRecording={chat.stopRecording}
+        attachments={images.length}
+        onClearAttachments={() => setImages([])}
+        incoming={incoming}
       />
     </div>
   );

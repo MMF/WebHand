@@ -9,6 +9,13 @@ export type ValidationResult =
  * Small models often send numbers as strings ("12") or booleans as "true"; we accept
  * those. Unknown properties are dropped. Errors are phrased for the model to fix.
  */
+/** Check any value against a (subset) JSON Schema, e.g. extract_data's user-given schema. */
+export function validateValue(schema: JSONSchema, input: unknown): { ok: true; value: unknown } | { ok: false; errors: string[] } {
+  const errors: string[] = [];
+  const value = check(schema, input, '', errors);
+  return errors.length ? { ok: false, errors } : { ok: true, value };
+}
+
 export function validateArgs(schema: ObjectSchema, input: unknown): ValidationResult {
   const errors: string[] = [];
   const value = check(schema, input, '', errors);
@@ -28,7 +35,7 @@ function check(schema: JSONSchema, v: unknown, path: string, errors: string[]): 
   }
   switch (schema.type) {
     case 'string': {
-      const s = typeof v === 'number' || typeof v === 'boolean' ? String(v) : v;
+      const s = typeof v === 'number' || typeof v === 'boolean' ? String(v) : schema.format === 'json' && typeof v === 'object' && v !== null ? JSON.stringify(v) : v;
       if (typeof s !== 'string') {
         errors.push(`${at}: expected a string`);
         return v;

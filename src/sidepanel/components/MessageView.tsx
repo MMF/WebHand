@@ -46,7 +46,20 @@ export const MessageView = memo(function MessageView({ m, handlers }: { m: UIMes
   if (m.role === 'user') {
     return (
       <div className="flex min-w-0 flex-col items-end">
-        <div className="max-w-[85%] rounded-2xl rounded-br-md bg-indigo-600 px-3 py-2 whitespace-pre-wrap [overflow-wrap:anywhere] text-white">{m.content}</div>
+        {(m.shortcut || m.mode === 'ask') && (
+          <div className="mb-0.5 flex gap-1 text-[10px] text-zinc-500" data-testid="message-badges">
+            {m.shortcut && <span className="rounded bg-zinc-100 px-1 font-mono dark:bg-zinc-800">/{m.shortcut}</span>}
+            {m.mode === 'ask' && <span className="rounded bg-sky-100 px-1 text-sky-800 dark:bg-sky-950 dark:text-sky-300">Page Q&amp;A</span>}
+          </div>
+        )}
+        {m.shortcut ? (
+          <details className="max-w-[85%] rounded-2xl rounded-br-md bg-indigo-600 px-3 py-2 text-white">
+            <summary className="cursor-pointer">/{m.shortcut}</summary>
+            <div className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] text-indigo-100">{m.content}</div>
+          </details>
+        ) : (
+          <div className="max-w-[85%] rounded-2xl rounded-br-md bg-indigo-600 px-3 py-2 whitespace-pre-wrap [overflow-wrap:anywhere] text-white">{m.content}</div>
+        )}
         {m.context && <ContextChip context={m.context} />}
       </div>
     );

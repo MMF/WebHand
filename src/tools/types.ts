@@ -128,6 +128,12 @@ export interface ToolContext {
   askUser(question: string, options?: string[]): Promise<string | null>;
   /** The agent's tabs (its own group): the starting tab plus tabs its actions opened. */
   tabs: AgentTabs;
+  /** One-shot model call (no tools), e.g. extract_data. format = JSON Schema for structured output. */
+  llm(req: { system: string; user: string; format?: Record<string, unknown> }): Promise<string>;
+  /** A scheduled run: nobody can approve or answer. */
+  unattended: boolean;
+  /** The notes tool's scratchpad for this task. */
+  notes: { add(text: string): void; read(): string[] };
   /** Dual-model mode: describe an image with the vision model (main model can't see). */
   look?: (image: ToolImage, question?: string) => Promise<string>;
   /** The model can see images (screenshots go to it, not just to the UI). */

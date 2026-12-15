@@ -142,3 +142,25 @@ test('phase 5: OpenAI-compatible server (Ollama /v1) + "Accepts images: Yes" ove
   await expect(panel.locator('[data-testid=tool-card][data-tool="screenshot"]').first()).toBeVisible();
   expect(a).toMatch(/ZEBRA\s*47/i);
 });
+
+test('phase 6: extract_data returns schema-valid JSON from a real model (Ollama structured output)', async ({ context, worker, extensionId }) => {
+  await useProvider(worker, BASE, model);
+  const { panel } = await openPanelFor(context, worker, extensionId, `${fixtures.url}/sharepoint.html`);
+  const a = await ask(
+    panel,
+    'Use the extract_data tool with schema {"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"kind":{"type":"string","enum":["folder","file"]}},"required":["name","kind"]}} to list the items visible in the file list. Then tell me how many folders there are.',
+    { screenshot: false },
+  );
+  const card = panel.locator('[data-testid=tool-card][data-tool="extract_data"]').first();
+  await expect(card).toHaveAttribute('data-status', 'done');
+  expect(a.length).toBeGreaterThan(0);
+});
+
+test('phase 6: read_pdf + Page Q&A mode answers from a PDF', async ({ context, worker, extensionId }) => {
+  await useProvider(worker, BASE, model);
+  const { panel } = await openPanelFor(context, worker, extensionId, `${fixtures.url}/article.html`);
+  await panel.getByRole('button', { name: 'Ask', exact: true }).click();
+  const a = await ask(panel, `Read the PDF at ${fixtures.url}/report.pdf with read_pdf. What is the headcount?`, { screenshot: false });
+  expect(a).toMatch(/310/);
+  await panel.getByRole('button', { name: 'Act', exact: true }).click();
+});

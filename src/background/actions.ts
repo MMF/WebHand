@@ -78,6 +78,8 @@ export interface ActionDriver {
   resolvePoint(x: number, y: number): Promise<HitTestResult>;
   /** Editable fields nearest to a ref, as outline lines. */
   nearbyEditables(ref: number): Promise<string[]>;
+  /** Select text in an element (select_text). */
+  selectText(ref: number, text?: string): Promise<string>;
   /** Hide the visible cursor (end of task). */
   hideCursor(): Promise<void>;
   /** Release the debugger (end of task). */
@@ -435,6 +437,7 @@ export function createActionDriver(tabId: number, opts: DriverOptions): ActionDr
 
     resolvePoint,
     nearbyEditables: (ref) => send<string[]>({ type: 'page/nearbyEditables', ref }),
+    selectText: (ref, text) => send<string>({ type: 'page/selectText', ref, ...(text ? { text } : {}) }),
     hideCursor: async () => {
       await send({ type: 'page/cursor', op: 'hide' }).catch(() => {});
     },

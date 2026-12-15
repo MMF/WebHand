@@ -20,6 +20,8 @@ import {
   waitFor,
   wheelPoint,
 } from './actions';
+import { selectText } from './selection';
+import { setRecording } from './recorder';
 import { clearOverlay, clickRipple, hideCursor, highlight, moveCursor, setGlow, showMarks, busy } from './overlay';
 import { fingerprintOf, RefRegistry } from './refs';
 import { snapshotTree, type Geometry } from './snapshot';
@@ -129,6 +131,11 @@ if (!g.__localpilotContent) {
       }
       case 'page/toViewport':
         return toViewport(req.rect);
+      case 'page/record':
+        setRecording(req.on);
+        return true;
+      case 'page/selectText':
+        return selectText(await element(req.ref), req.text);
       case 'page/nearbyEditables':
         return nearbyEditables(await element(req.ref), (el, role, name) => refs.refFor(el, name ? fingerprintOf(role, name) : undefined));
       case 'page/cursor': {

@@ -27,13 +27,15 @@ function ensureLayer(): HTMLElement {
     #stop{pointer-events:auto;cursor:pointer;font:inherit;border:0;border-radius:999px;background:#fff;color:#4f46e5;padding:2px 10px}
     #stop:hover{background:#eef}
     #stop.busy{pointer-events:none}
+    #rec{position:fixed;top:10px;left:50%;transform:translateX(-50%);display:none;font:600 12px/1.4 system-ui,sans-serif;background:#dc2626;color:#fff;padding:3px 10px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+    #rec.on{display:block}
     @keyframes p{50%{box-shadow:inset 0 0 0 3px rgba(79,70,229,.55),inset 0 0 14px 3px rgba(79,70,229,.2)}}
     @media (prefers-reduced-motion:reduce){#g{animation:none}}
     #c{position:fixed;left:0;top:0;width:22px;height:22px;display:none;transition-property:transform;transition-timing-function:cubic-bezier(.3,.7,.3,1);filter:drop-shadow(0 1px 2px rgba(0,0,0,.45));will-change:transform}
     #c.on{display:block}
     .rip{position:fixed;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;border:2px solid #4f46e5;background:rgba(79,70,229,.18);animation:r .45s ease-out forwards}
     @keyframes r{from{transform:scale(.3);opacity:1}to{transform:scale(1.3);opacity:0}}
-  </style><div id="g"><span id="gl">LocalPilot is working<button id="stop" type="button" title="Stop the agent (Alt+Shift+S)">■ Stop</button></span></div><div id="l"></div><div id="rp"></div>
+  </style><div id="g"><span id="gl">LocalPilot is working<button id="stop" type="button" title="Stop the agent (Alt+Shift+S)">■ Stop</button></span></div><div id="l"></div><div id="rp"></div><div id="rec">● Recording your steps for LocalPilot</div>
   <svg id="c" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 2l15 8.2-6.6 1.7L8.3 18z" fill="#4f46e5" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
   (document.documentElement ?? document.body).appendChild(host);
   layer = root.getElementById('l');
@@ -41,6 +43,8 @@ function ensureLayer(): HTMLElement {
   cursorEl = root.getElementById('c');
   rippleLayer = root.getElementById('rp');
   stopEl = root.getElementById('stop');
+  recEl = root.getElementById('rec');
+  if (recOn) recEl?.classList.add('on');
   stopEl?.addEventListener('click', (e) => {
     // Only a real user click: the agent's own CDP clicks are kept off it by busy().
     if (!e.isTrusted) return;
@@ -53,6 +57,15 @@ function ensureLayer(): HTMLElement {
 }
 
 let glowEl: HTMLElement | null = null;
+let recEl: HTMLElement | null = null;
+let recOn = false;
+
+/** Red "Recording" pill while a workflow is being recorded. */
+export function setRecordingBadge(on: boolean): void {
+  recOn = on;
+  if (on) ensureLayer();
+  recEl?.classList.toggle('on', on);
+}
 let stopEl: HTMLElement | null = null;
 let busyTimer: ReturnType<typeof setTimeout> | undefined;
 

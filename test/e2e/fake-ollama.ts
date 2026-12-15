@@ -16,6 +16,7 @@ export interface ChatBody {
   model: string;
   think?: boolean | string;
   tools?: { function: { name: string } }[];
+  format?: Record<string, unknown>;
   messages: { role: string; content: string; images?: string[]; tool_name?: string }[];
 }
 

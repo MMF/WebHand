@@ -10,6 +10,7 @@ interface Props {
   onModel: (id: string) => void;
   onRefresh: () => void;
   onNewChat: () => void;
+  onHistory: () => void;
   /** Permission mode of the target tab's site (null on non-web pages). */
   site: { host: string; mode: SiteMode } | null;
   onSiteMode: (m: SiteMode) => void;
@@ -47,7 +48,7 @@ function SiteChip({ site, onSiteMode }: { site: { host: string; mode: SiteMode }
 const iconBtn =
   'rounded-md p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100';
 
-export function Header({ models, model, loading, onModel, onRefresh, onNewChat, site, onSiteMode }: Props) {
+export function Header({ models, model, loading, onModel, onRefresh, onNewChat, onHistory, site, onSiteMode }: Props) {
   const known = models.some((m) => m.id === model);
   return (
     <header className="flex items-center gap-1 border-b border-zinc-200 px-2 py-1.5 dark:border-zinc-800">
@@ -70,6 +71,12 @@ export function Header({ models, model, loading, onModel, onRefresh, onNewChat, 
       <button type="button" className={iconBtn} title="Refresh models" onClick={onRefresh}>
         <svg viewBox="0 0 20 20" className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" strokeWidth="1.8">
           <path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3.2h-3.2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      <button type="button" className={iconBtn} title="History" aria-label="History" onClick={onHistory}>
+        <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7">
+          <path d="M3.5 10a6.5 6.5 0 1 0 2-4.7M3.5 3.5v3h3" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M10 6.5V10l2.5 1.5" strokeLinecap="round" />
         </svg>
       </button>
       <button type="button" className={iconBtn} title="New chat" onClick={onNewChat}>

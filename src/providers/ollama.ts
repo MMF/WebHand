@@ -116,6 +116,7 @@ export class OllamaProvider implements Provider {
           ? { tools: req.tools.map((t) => ({ type: 'function', function: t })) }
           : {}),
         ...(req.think !== undefined ? { think: req.think } : {}),
+        ...(req.format ? { format: req.format } : {}),
         options: { temperature: req.temperature, num_ctx: req.numCtx },
       }),
       signal: req.signal,

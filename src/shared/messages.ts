@@ -3,6 +3,7 @@ import type { ProviderConfig } from './settings';
 import type { ChatStats, ModelInfo } from '../providers/types';
 import type { TurnInput } from '../agent/loop';
 import type { ApprovalDecision, PageContextView, ToolCallView, UploadedFile } from './chat';
+import type { ActiveRecording } from '../background/recorder';
 
 /**
  * Long-lived port between the side panel and the service worker. Streaming goes over it,
@@ -17,6 +18,9 @@ export type PanelToWorker =
   | { type: 'user/answer'; questionId: string; answer: string }
   | { type: 'task/resume'; requestId: string }
   | { type: 'task/discard'; requestId: string }
+  /** Workflow recording in a tab (the user's own actions). */
+  | { type: 'record/start'; tabId: number }
+  | { type: 'record/stop' }
   /** Keep-alive while a task runs. */
   | { type: 'ping' };
 
@@ -29,7 +33,10 @@ export type WorkerToPanel =
   /** The kill switch fired (Alt+Shift+S). */
   | { type: 'killed' }
   /** A task was cut off by a worker restart and can be resumed. */
-  | { type: 'task/interrupted'; requestId: string; userText: string; step: number };
+  | { type: 'task/interrupted'; requestId: string; userText: string; step: number }
+  /** Recording finished: its steps (or null if none was running), or why it couldn't start. */
+  | { type: 'record/stopped'; recording: ActiveRecording | null }
+  | { type: 'record/error'; message: string };
 
 /** One-shot request/response messages (chrome.runtime.sendMessage). */
 export interface RpcMap {

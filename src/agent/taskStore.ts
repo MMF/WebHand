@@ -18,6 +18,8 @@ export interface TaskState {
   pageStateIds: string[];
   /** Compact one-line versions of tool results, by tool-call id. */
   summaries: [string, string][];
+  /** The notes tool's scratchpad (survives context trimming). */
+  notes?: string[];
   status: 'running' | 'interrupted';
   updatedAt: number;
 }

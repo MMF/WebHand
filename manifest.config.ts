@@ -25,7 +25,24 @@ export default defineManifest({
   // tabs: read URL/title of the active tab. scripting: inject into tabs opened before
   // install. debugger: full-page screenshots (and trusted input from phase 3).
   // <all_urls>: read pages, capture screenshots, reach any configured model server.
-  permissions: ['sidePanel', 'storage', 'unlimitedStorage', 'tabs', 'tabGroups', 'scripting', 'debugger'],
+  // Phase 6: offscreen + clipboardWrite (clipboard_write, read_pdf), history and bookmarks
+  // (search tools), contextMenus, alarms + notifications (scheduled tasks).
+  permissions: [
+    'sidePanel',
+    'storage',
+    'unlimitedStorage',
+    'tabs',
+    'tabGroups',
+    'scripting',
+    'debugger',
+    'offscreen',
+    'clipboardWrite',
+    'history',
+    'bookmarks',
+    'contextMenus',
+    'alarms',
+    'notifications',
+  ],
   host_permissions: ['<all_urls>'],
   content_scripts: [
     {

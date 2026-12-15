@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { compactHistory } from '../../agent/history';
 import type { ThinkValue } from '../../providers/think';
 import type { ApprovalDecision, MessagePart, UIMessage, UploadedFile } from '../../shared/chat';
+import { applyWorkerEvent } from '../../shared/chatReducer';
+import { saveConversation, type Conversation } from '../../shared/historyStore';
 import { CHAT_PORT, type PanelToWorker, type WorkerToPanel } from '../../shared/messages';
+import type { ActiveRecording } from '../../background/recorder';
 import { newId } from '../../ui/format';
 import { targetWindowId } from '../targetWindow';
 
@@ -12,6 +15,8 @@ const STORAGE_KEY = 'panel/conversation';
 
 interface Stored {
   messages: UIMessage[];
+  /** History id of this conversation. */
+  id?: string;
 }
 
 export interface InterruptedTask {
@@ -25,14 +30,7 @@ async function load(): Promise<Stored> {
   const res = await chrome.storage.session.get(STORAGE_KEY);
   const stored = res[STORAGE_KEY] as Stored | UIMessage[] | undefined;
   const s: Stored = Array.isArray(stored) ? { messages: stored } : (stored ?? { messages: [] });
-  return { messages: s.messages.map((m) => (m.pending ? { ...m, pending: false } : m)) };
-}
-
-/** Append streamed text to the last part of the same kind, or start a new part. */
-function appendPart(parts: MessagePart[], kind: 'text' | 'thinking', text: string): MessagePart[] {
-  const last = parts.at(-1);
-  if (last && last.kind === kind) return [...parts.slice(0, -1), { kind, text: last.text + text }];
-  return [...parts, { kind, text }];
+  return { messages: s.messages.map((m) => (m.pending ? { ...m, pending: false } : m)), id: s.id };
 }
 
 export interface SendOptions {
@@ -41,6 +39,12 @@ export interface SendOptions {
   screenshot: boolean;
   /** Pinned tab id (📌), else the active tab is used. */
   tabId?: number;
+  /** Page Q&A (no actions) or act. */
+  mode?: 'act' | 'ask';
+  /** Sent through a "/" shortcut: its name (text is the expanded prompt). */
+  shortcut?: string;
+  /** Extra images (context menu → image). */
+  images?: string[];
 }
 
 export function useChat() {
@@ -51,6 +55,9 @@ export function useChat() {
   const activeRef = useRef<string | null>(null);
   const windowIdRef = useRef<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const convId = useRef<string>(newId());
+  const [recorded, setRecorded] = useState<ActiveRecording | null>(null);
+  const [recordError, setRecordError] = useState<string | null>(null);
 
   const patch = useCallback((id: string, fn: (m: UIMessage) => UIMessage) => {
     setMessages((ms) => ms.map((m) => (m.id === id ? fn(m) : m)));
@@ -71,35 +78,21 @@ export function useChat() {
     (msg: WorkerToPanel) => {
       switch (msg.type) {
         case 'chat/delta':
-          patch(msg.requestId, (m) => {
-            let parts = m.parts ?? [];
-            if (msg.thinking) parts = appendPart(parts, 'thinking', msg.thinking);
-            if (msg.content) parts = appendPart(parts, 'text', msg.content);
-            return { ...m, parts };
-          });
-          break;
         case 'chat/context':
-          // Context belongs to the user message right before the reply.
-          setMessages((ms) => {
-            const i = ms.findIndex((m) => m.id === msg.requestId);
-            const user = i > 0 ? ms[i - 1] : undefined;
-            if (!user || user.role !== 'user') return ms;
-            return ms.map((m, j) => (j === i - 1 ? { ...m, context: msg.context } : m));
-          });
-          break;
         case 'chat/tool':
-          patch(msg.requestId, (m) => {
-            const parts = m.parts ?? [];
-            const i = parts.findIndex((p) => p.kind === 'tool' && p.tool.id === msg.tool.id);
-            const part: MessagePart = { kind: 'tool', tool: msg.tool };
-            return { ...m, parts: i >= 0 ? parts.map((p, j) => (j === i ? part : p)) : [...parts, part] };
-          });
+          setMessages((ms) => applyWorkerEvent(ms, msg));
           break;
         case 'chat/done':
           finish(msg.requestId, (m) => ({ ...m, stats: msg.stats }));
           break;
         case 'chat/error':
           finish(msg.requestId, (m) => ({ ...m, error: msg.error }));
+          break;
+        case 'record/stopped':
+          setRecorded(msg.recording);
+          break;
+        case 'record/error':
+          setRecordError(msg.message);
           break;
         case 'task/interrupted':
           setInterrupted({ requestId: msg.requestId, userText: msg.userText, step: msg.step });
@@ -142,6 +135,7 @@ export function useChat() {
     void targetWindowId().then((id) => (windowIdRef.current = id ?? null));
     void load().then((s) => {
       setMessages(s.messages);
+      if (s.id) convId.current = s.id;
       setLoaded(true);
     });
     return () => {
@@ -154,7 +148,9 @@ export function useChat() {
   // Persist when not mid-stream (avoids a storage write per token).
   useEffect(() => {
     if (loaded && !busy) {
-      const stored: Stored = { messages };
+      const stored: Stored = { messages, id: convId.current };
+      // Every finished turn is saved to the searchable history (IndexedDB).
+      if (messages.length) void saveConversation({ id: convId.current, messages, source: 'chat' }).catch(() => {});
       void chrome.storage.session.set({ [STORAGE_KEY]: stored }).catch(() => {
         // Over the session-storage quota (screenshots): keep the newest half.
         void chrome.storage.session.set({ [STORAGE_KEY]: { messages: messages.slice(-Math.ceil(messages.length / 2)) } });
@@ -194,7 +190,7 @@ export function useChat() {
       if (!content || activeRef.current) return;
       const windowId = windowIdRef.current ?? (await targetWindowId());
       if (windowId === undefined) return;
-      const user: UIMessage = { id: newId(), role: 'user', content };
+      const user: UIMessage = { id: newId(), role: 'user', content, ...(opts.shortcut ? { shortcut: opts.shortcut } : {}), ...(opts.mode === 'ask' ? { mode: 'ask' } : {}) };
       const reply: UIMessage = { id: newId(), role: 'assistant', content: '', parts: [], model: opts.model, think: opts.think, pending: true };
 
       const history = compactHistory(messages.filter((m) => !m.pending));
@@ -211,6 +207,8 @@ export function useChat() {
         userText: content,
         screenshot: opts.screenshot,
         ...(opts.tabId !== undefined ? { tabId: opts.tabId } : {}),
+        ...(opts.mode ? { mode: opts.mode } : {}),
+        ...(opts.images?.length ? { images: opts.images } : {}),
       };
       setInterrupted(null);
       post(msg);
@@ -256,7 +254,47 @@ export function useChat() {
   const clear = useCallback(() => {
     stop();
     setMessages([]);
+    convId.current = newId();
   }, [stop]);
 
-  return { messages, busy, send, stop, clear, loaded, answer, answerUser, interrupted, resume, dismissInterrupted };
+  /** Continue a conversation from history. */
+  const open = useCallback(
+    (c: Conversation) => {
+      if (activeRef.current) return;
+      convId.current = c.id;
+      setMessages(c.messages.map((m) => ({ ...m, pending: false })));
+    },
+    [],
+  );
+
+  const startRecording = useCallback(
+    (tabId: number) => {
+      setRecorded(null);
+      setRecordError(null);
+      post({ type: 'record/start', tabId });
+    },
+    [post],
+  );
+  const stopRecording = useCallback(() => post({ type: 'record/stop' }), [post]);
+
+  return {
+    messages,
+    busy,
+    send,
+    stop,
+    clear,
+    open,
+    conversationId: convId.current,
+    loaded,
+    answer,
+    answerUser,
+    interrupted,
+    resume,
+    dismissInterrupted,
+    startRecording,
+    stopRecording,
+    recorded,
+    clearRecorded: () => setRecorded(null),
+    recordError,
+  };
 }

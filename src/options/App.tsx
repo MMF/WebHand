@@ -6,6 +6,10 @@ import { ModelSection } from './sections/ModelSection';
 import { ProviderSection } from './sections/ProviderSection';
 import { SetupHelp } from './sections/SetupHelp';
 import { SitesSection } from './sections/SitesSection';
+import { DataSection } from './sections/DataSection';
+import { RecordingsSection } from './sections/RecordingsSection';
+import { SchedulesSection } from './sections/SchedulesSection';
+import { ShortcutsSection } from './sections/ShortcutsSection';
 import { Card } from './ui';
 
 export function App() {
@@ -82,6 +86,18 @@ export function App() {
         </Card>
         <Card id="sites" title="Site permissions">
           <SitesSection />
+        </Card>
+        <Card id="shortcuts" title="Shortcuts">
+          <ShortcutsSection />
+        </Card>
+        <Card id="recordings" title="Recorded workflows">
+          <RecordingsSection />
+        </Card>
+        <Card id="schedules" title="Scheduled tasks">
+          <SchedulesSection />
+        </Card>
+        <Card id="data" title="Your data">
+          <DataSection />
         </Card>
         <Card id="setup" title="Setup help">
           <SetupHelp highlight={highlight} />

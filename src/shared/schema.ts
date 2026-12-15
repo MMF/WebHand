@@ -14,7 +14,8 @@ interface Described {
 export interface StringSchema extends Described {
   readonly type: 'string';
   readonly enum?: readonly string[];
-  readonly format?: 'uri' | 'date' | 'date-time';
+  /** 'json': JSON text; a model that sends an object or array instead gets it stringified. */
+  readonly format?: 'uri' | 'date' | 'date-time' | 'json';
   readonly minLength?: number;
   readonly maxLength?: number;
 }

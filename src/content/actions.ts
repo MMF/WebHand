@@ -500,7 +500,7 @@ export interface HitResult {
 }
 
 /** The nearest interactive ancestor of a hit (a span inside a button → the button). */
-function interactiveAncestor(hit: Element): Element {
+export function interactiveAncestor(hit: Element): Element {
   for (let n: Element | null = hit, i = 0; n && i < 8; n = n.parentElement ?? ((n.getRootNode() as ShadowRoot).host ?? null), i++) {
     const role = getRole(n);
     if (role && /^(button|link|menuitem\w*|option|tab|checkbox|radio|switch|textbox|searchbox|combobox|treeitem|row|gridcell|listitem)$/.test(role)) return n;

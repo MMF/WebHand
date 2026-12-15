@@ -120,6 +120,10 @@ export type ContentRequest =
   | { type: 'page/toViewport'; rect: Rect }
   /** Editable fields nearest to a ref. */
   | { type: 'page/nearbyEditables'; ref: number }
+  /** Workflow recording on/off in this document. */
+  | { type: 'page/record'; on: boolean }
+  /** Select an element's text (or the first match of `text` inside it); returns what was selected. */
+  | { type: 'page/selectText'; ref: number; text?: string }
   /** Agent cursor: move (animated), click ripple, typing highlight, hide. */
   | { type: 'page/cursor'; visible?: boolean; op: 'move' | 'click' | 'type' | 'hide'; x?: number; y?: number; ref?: number; durationMs?: number }
   | { type: 'page/setFiles'; ref: number; files: { name: string; type: string; data: string }[] }

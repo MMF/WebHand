@@ -1,3 +1,4 @@
+import { startRecording, stopRecording } from './recorder';
 import { resumeTask, runTurn } from '../agent/loop';
 import { taskStore } from '../agent/taskStore';
 import { toLPError } from '../shared/errors';
@@ -84,6 +85,12 @@ export function handleChatPort(port: chrome.runtime.Port): void {
         return;
       case 'task/discard':
         void taskStore.clear(msg.requestId);
+        return;
+      case 'record/start':
+        startRecording(msg.tabId).catch((err: unknown) => send({ type: 'record/error', message: toLPError(err).message }));
+        return;
+      case 'record/stop':
+        void stopRecording().then((recording) => send({ type: 'record/stopped', recording }));
         return;
     }
   });

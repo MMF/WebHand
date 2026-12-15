@@ -15,7 +15,9 @@ import type { PageSnapshot } from '../shared/pageProtocol';
 import { getSiteMode, siteKey } from '../shared/permissions';
 import { getSettings, type Settings } from '../shared/settings';
 import { validateArgs } from '../shared/validate';
-import { ACTION_TOOLS, TOOLS, toolByName, toolSpecs } from '../tools/registry';
+import { ACTION_TOOLS, QA_TOOLS, TOOLS, toolSpecs } from '../tools/registry';
+import type { Tool } from '../tools/types';
+import { wrapUntrusted } from '../shared/untrusted';
 import { waitForUserAnswer } from '../background/approvals';
 import type { ApprovalRequest, PageDriver, ToolContext, ToolImage, ToolResult } from '../tools/types';
 import { effectiveContext, fitToBudget, pageCharsFor, requestNumCtx, type ContextLimits } from './contextBudget';
@@ -37,6 +39,14 @@ export interface TurnInput {
   userText: string;
   /** Attach a screenshot of the visible tab to this message. */
   screenshot: boolean;
+  /** "ask" = Page Q&A: read the page and answer, no actions. Default "act". */
+  mode?: 'act' | 'ask';
+  /** Extra images for this message (base64 JPEG), e.g. "Ask about this image" from the context menu. */
+  images?: string[];
+  /** Nobody is watching (scheduled run): approvals and questions can't be answered. */
+  unattended?: boolean;
+  /** No page at all (a scheduled prompt without a URL): never fall back to the active tab. */
+  noTab?: boolean;
 }
 
 type Send = (msg: WorkerToPanel) => void;
@@ -50,6 +60,15 @@ async function modelInfo(provider: Provider, model: string): Promise<ModelInfo> 
   const info = await provider.describeModel(model, AbortSignal.timeout(10_000)).catch((): ModelInfo => ({ id: model }));
   modelCache.set(key, { info, at: Date.now() });
   return info;
+}
+
+/** The notes scratchpad rides on the newest message (request copy only), so trimming never loses it. */
+function withNotes(messages: ChatMessage[], notes: string[]): ChatMessage[] {
+  if (!notes.length) return messages;
+  const last = messages.at(-1);
+  if (!last) return messages;
+  const block = `\n\n[Your notes so far]\n${notes.map((n, i) => `${i + 1}. ${n}`).join('\n')}`;
+  return [...messages.slice(0, -1), { ...last, content: last.content + block }];
 }
 
 const stoppedError = () => new LocalPilotError({ code: 'ABORTED', message: 'Stopped.' });
@@ -103,7 +122,8 @@ function shorten(s: string, max = 6000): string {
   return s.length > max ? `${s.slice(0, max)}\n… (${s.length - max} more characters)` : s;
 }
 
-async function resolveTab(input: Pick<TurnInput, 'tabId' | 'windowId'>): Promise<(chrome.tabs.Tab & { id: number }) | null> {
+async function resolveTab(input: Pick<TurnInput, 'tabId' | 'windowId' | 'noTab'>): Promise<(chrome.tabs.Tab & { id: number }) | null> {
+  if (input.noTab) return null;
   if (input.tabId !== undefined) {
     const t = await chrome.tabs.get(input.tabId).catch(() => null);
     if (!t?.id) throw new LocalPilotError({ code: 'NO_TAB', message: 'The pinned tab was closed. Unpin it (📌) or pin another tab.' });
@@ -122,6 +142,8 @@ interface Env {
   fallback: boolean;
   /** The agent's tabs (null when there is no web tab to work with). */
   tabs: AgentTabSet | null;
+  /** Tools offered this turn (Page Q&A mode offers no actions). */
+  tools: readonly Tool[];
   limits: ContextLimits;
   numCtx: number;
 }
@@ -151,6 +173,7 @@ async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSi
     provider,
     vision,
     look,
+    tools: input.mode === 'ask' ? QA_TOOLS : TOOLS,
     // Known capabilities without "tools" → JSON fallback. Unknown → try native, fall back if refused.
     fallback: Boolean(info.capabilities && !info.capabilities.includes('tools')),
     tabs:
@@ -167,8 +190,8 @@ async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSi
 }
 
 function systemPrompt(env: Env): string {
-  const base = buildSystemPrompt({ tools: TOOLS, vision: env.vision, describedImages: env.look !== null, canAct: env.tabs !== null });
-  return env.fallback ? `${base}\n\n${fallbackInstructions(TOOLS.map((t) => ({ name: t.name, description: t.description, schema: t.schema })))}` : base;
+  const base = buildSystemPrompt({ tools: env.tools, vision: env.vision, describedImages: env.look !== null, canAct: env.tabs !== null && env.tools !== QA_TOOLS });
+  return env.fallback ? `${base}\n\n${fallbackInstructions(env.tools.map((t) => ({ name: t.name, description: t.description, schema: t.schema })))}` : base;
 }
 
 export async function runTurn(input: TurnInput, signal: AbortSignal, send: Send): Promise<void> {
@@ -185,6 +208,17 @@ export async function runTurn(input: TurnInput, signal: AbortSignal, send: Send)
   const budget = effectiveContext(env.limits);
   const ctxInfo = await gatherContext(env.tabs?.drv().page ?? null, tab, env.settings, input.screenshot && (env.vision || env.look !== null), pageCharsFor(budget.tokens, env.settings.pageContextChars));
   if (tab) send({ type: 'chat/context', requestId, context: ctxInfo.view });
+  // Images attached to the message itself (context menu → "about this image").
+  const extraImages = input.images ?? [];
+  let extraDescribed = '';
+  if (extraImages.length && !env.vision) {
+    if (env.look) {
+      for (const data of extraImages) {
+        const d = await env.look({ data, width: 0, height: 0, mimeType: 'image/jpeg' }, { question: input.userText }).catch((err: unknown) => `(the vision model failed: ${toLPError(err).message})`);
+        extraDescribed += `\n\nThe user attached an image. A separate vision model describes it:\n${wrapUntrusted(d, { url: tab?.url ?? '', title: 'attached image' })}`;
+      }
+    } else extraDescribed = '\n\n(The user attached an image, but this model cannot see images and no vision model is set.)';
+  }
   // Dual-model: the vision model describes the attached screenshot; the main model gets text.
   let described: string | undefined;
   if (ctxInfo.image && !env.vision && env.look) {
@@ -208,8 +242,10 @@ export async function runTurn(input: TurnInput, signal: AbortSignal, send: Send)
           { snapshot: ctxInfo.snapshot, url: tab?.url, title: tab?.title, error: ctxInfo.error?.message },
           Boolean(ctxInfo.image) && env.vision,
           described,
-        ),
-        ...(ctxInfo.image && env.vision ? { images: [ctxInfo.image.data] } : {}),
+        ) + extraDescribed,
+        ...((ctxInfo.image && env.vision) || (extraImages.length && env.vision)
+          ? { images: [...(ctxInfo.image && env.vision ? [ctxInfo.image.data] : []), ...(env.vision ? extraImages : [])] }
+          : {}),
       },
     ],
     step: 0,
@@ -264,6 +300,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
   /** A sensitive approval also covers the confirmation dialog that follows it (next action only). */
   let grant: Grant | null = null;
   const creations = new CreationGuard();
+  const notes: string[] = state.notes ?? [];
 
   const persist = () =>
     taskStore.save({
@@ -275,6 +312,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
       agentTabs: env.tabs?.ids ?? [],
       pageStateIds: state.pageStateIds,
       summaries: [...summaries],
+      notes,
     });
 
   try {
@@ -302,11 +340,11 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
       try {
         for await (const chunk of provider.chat({
           model: input.model,
-          messages: fitted.messages,
+          messages: withNotes(fitted.messages, notes),
           temperature: settings.temperature,
           numCtx: env.numCtx,
           signal,
-          tools: env.fallback ? undefined : toolSpecs(TOOLS),
+          tools: env.fallback ? undefined : toolSpecs(env.tools),
           think: input.think,
         })) {
           if (chunk.type === 'content') {
@@ -336,7 +374,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
 
       let fallbackCalls = false;
       if (!calls.length) {
-        const parsed = parseToolCalls(content, TOOLS.map((t) => t.name));
+        const parsed = parseToolCalls(content, env.tools.map((t) => t.name));
         // Native models sometimes write the call as text: accept it when that's all they wrote.
         if (parsed.calls.length && (env.fallback || parsed.text.length < 200)) {
           calls = parsed.calls.map((c, i) => ({ id: `fb-${step}-${i}`, name: c.name, arguments: c.arguments }));
@@ -443,8 +481,16 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
       send({ type: 'chat/tool', requestId, tool: { ...view, status, error, note } });
       return { ok: false, error };
     };
-    const tool = toolByName(call.name);
-    if (!tool) return fail({ code: 'UNKNOWN', message: `Unknown tool "${call.name}". Available: ${TOOLS.map((t) => t.name).join(', ')}.` });
+    const tool = env.tools.find((t) => t.name === call.name);
+    if (!tool) {
+      const qa = env.tools === QA_TOOLS && TOOLS.some((t) => t.name === call.name);
+      return fail({
+        code: 'UNKNOWN',
+        message: qa
+          ? `"${call.name}" is not available: the user chose Page Q&A mode (answer questions, take no actions). Answer from the page, or tell the user to switch to Act mode.`
+          : `Unknown tool "${call.name}". Available: ${env.tools.map((t) => t.name).join(', ')}.`,
+      });
+    }
     const args = validateArgs(tool.schema, call.arguments);
     if (!args.ok) return fail({ code: 'UNKNOWN', message: `Invalid arguments for ${call.name}: ${args.errors.join('; ')}` });
     const tabs = env.tabs;
@@ -458,9 +504,36 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
       page,
       act,
       tabs,
+      unattended: input.unattended === true,
+      async llm({ system, user, format }) {
+        let text = '';
+        for await (const chunk of provider.chat({
+          model: input.model,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+          temperature: 0,
+          numCtx: env.numCtx,
+          signal,
+          // The chat's own (validated) level: some models return [] for structured output with thinking off.
+          ...(input.think !== undefined ? { think: input.think } : {}),
+          ...(format ? { format } : {}),
+        })) {
+          if (chunk.type === 'content') text += chunk.text;
+        }
+        return text.trim();
+      },
+      notes: {
+        add(text: string) {
+          notes.push(text);
+        },
+        read: () => [...notes],
+      },
       vision: env.vision,
       ...(env.look ? { look: (image: ToolImage, question?: string) => (env.look as Looker)(image, { question, url: tab?.url, title: tab?.title }) } : {}),
       async askUser(question, options) {
+        if (input.unattended) return 'Nobody is at the computer: this is a scheduled run. Do what you can without an answer, and say in done what needs the user.';
         const q = { id: viewId, question, ...(options?.length ? { options } : {}) };
         send({ type: 'chat/tool', requestId, tool: { ...view, status: 'awaiting-user', question: q } });
         const answer = await waitForUserAnswer(viewId, signal);
@@ -510,6 +583,14 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
       const needed = !covered && (req.level === 'sensitive' || (mode === 'ask' && !allowed));
       if (covered) note = `Covered by your approval of: ${grant?.summary}`;
       else if (allowed && mode === 'ask') note = `Allowed: you allowed similar actions on ${site} for this task`;
+      if (needed && input.unattended) {
+        const error: LPError = {
+          code: 'UNKNOWN',
+          message: `Not done: this needs the user's approval (${req.summary}), and nobody is at the computer (scheduled run). Do not retry it; finish with done and say that it needs the user.`,
+        };
+        send({ type: 'chat/tool', requestId, tool: { ...view, status: 'denied', error, note: 'Needs your approval: not run in a scheduled task' } });
+        return { ok: false, error };
+      }
       if (needed) {
         const approval: ApprovalPrompt = {
           id: viewId,

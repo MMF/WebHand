@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { looksLikeAction, wantsScreenshot } from '../../agent/intent';
 import { thinkLabel, type ThinkValue } from '../../providers/think';
 import type { TabView } from '../hooks/useTargetTab';
+import { suggest, type Shortcut } from '../../shared/shortcuts';
+import type { ActiveRecording } from '../../background/recorder';
 
 interface Props {
   busy: boolean;
@@ -17,6 +19,20 @@ interface Props {
   onThink: (v: ThinkValue) => void;
   onSend: (text: string, screenshot: boolean) => void;
   onStop: () => void;
+  /** "/" shortcuts for autocomplete. */
+  shortcuts: readonly Shortcut[];
+  /** act = the agent may act; ask = Page Q&A, read-only. */
+  mode: 'act' | 'ask';
+  onMode: (m: 'act' | 'ask') => void;
+  /** Workflow recording in progress (in any tab). */
+  recording: ActiveRecording | null;
+  onRecord: () => void;
+  onStopRecording: () => void;
+  /** Images attached from the context menu. */
+  attachments: number;
+  onClearAttachments: () => void;
+  /** Text handed in from outside (context menu); nonce changes each time. */
+  incoming: { text: string; nonce: number } | null;
 }
 
 function CameraIcon() {
@@ -28,8 +44,12 @@ function CameraIcon() {
   );
 }
 
-export function Composer({ busy, disabled, tab, pinned, onTogglePin, vision, thinkOptions, think, onThink, onSend, onStop }: Props) {
+export function Composer(props: Props) {
+  const { busy, disabled, tab, pinned, onTogglePin, vision, thinkOptions, think, onThink, onSend, onStop } = props;
+  const { shortcuts, mode, onMode, recording, onRecord, onStopRecording, attachments, onClearAttachments, incoming } = props;
   const [text, setText] = useState('');
+  const [pick, setPick] = useState(0);
+  const options = suggest(text, shortcuts);
   const [shot, setShot] = useState(false);
   /** The user switched the toggle by hand: stop auto-switching it for this message. */
   const manual = useRef(false);
@@ -49,6 +69,16 @@ export function Composer({ busy, disabled, tab, pinned, onTogglePin, vision, thi
   }, [text, vision]);
 
   useEffect(() => ref.current?.focus(), []);
+  useEffect(() => {
+    if (!incoming) return;
+    setText(incoming.text);
+    ref.current?.focus();
+  }, [incoming]);
+  useEffect(() => setPick(0), [text]);
+  const choose = (sc: Shortcut) => {
+    setText(`/${sc.name} `);
+    ref.current?.focus();
+  };
 
   const submit = () => {
     if (busy || disabled || !text.trim()) return;
@@ -92,16 +122,70 @@ export function Composer({ busy, disabled, tab, pinned, onTogglePin, vision, thi
           {thinkLabel(think ?? 'high')} is slow for multi-step actions; Low recommended.
         </div>
       )}
+      {recording && (
+        <div className="mb-1.5 flex items-center gap-2 rounded-md bg-red-50 px-2 py-1 text-[11px] text-red-800 dark:bg-red-950/40 dark:text-red-300" data-testid="recording-bar">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-red-600" />
+          <span className="flex-1">Recording your steps… {recording.steps.length} so far. Passwords are never recorded.</span>
+          <button type="button" className="rounded bg-red-600 px-2 py-0.5 font-medium text-white" onClick={onStopRecording}>
+            Stop recording
+          </button>
+        </div>
+      )}
+      {options.length > 0 && (
+        <ul role="listbox" aria-label="Shortcuts" className="mb-1.5 overflow-hidden rounded-lg border border-zinc-200 bg-white text-xs shadow-sm dark:border-zinc-700 dark:bg-zinc-900">
+          {options.map((sc, i) => (
+            <li
+              key={sc.id}
+              role="option"
+              aria-selected={i === pick}
+              className={`cursor-pointer px-2 py-1 ${i === pick ? 'bg-indigo-50 dark:bg-indigo-950/50' : ''}`}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                choose(sc);
+              }}
+            >
+              <span className="font-medium">/{sc.name}</span>
+              <span className="ml-2 text-zinc-500">
+                {sc.recordingId ? '⏺ ' : ''}
+                {(sc.description || sc.prompt).slice(0, 70)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {attachments > 0 && (
+        <div className="mb-1.5 flex items-center gap-2 px-1 text-[11px] text-zinc-600 dark:text-zinc-400" data-testid="attachments">
+          🖼 {attachments} image{attachments > 1 ? 's' : ''} attached
+          <button type="button" className="text-zinc-500 hover:underline" onClick={onClearAttachments}>
+            remove
+          </button>
+        </div>
+      )}
       <div className="rounded-xl border border-zinc-300 bg-white px-2.5 py-1.5 focus-within:border-indigo-500 dark:border-zinc-700 dark:bg-zinc-900">
         <textarea
           ref={ref}
           rows={1}
           aria-label="Message"
           value={text}
-          placeholder={disabled ? 'Connect a model to start…' : 'Ask about this page, or tell me what to do…'}
+          placeholder={disabled ? 'Connect a model to start…' : mode === 'ask' ? 'Ask about this page (read-only)…' : 'Ask about this page, or tell me what to do… ( / for shortcuts)'}
           className="max-h-40 min-h-[22px] w-full resize-none bg-transparent py-0.5 leading-snug focus:outline-none"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
+            if (options.length) {
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                setPick((p) => (p + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length);
+                return;
+              }
+              const sc = options[pick];
+              // Enter on a name that's already complete sends it; otherwise it completes.
+              const complete = sc !== undefined && text.trim().toLowerCase() === `/${sc.name}`;
+              if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !complete)) {
+                e.preventDefault();
+                if (sc) choose(sc);
+                return;
+              }
+            }
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               submit();
@@ -146,6 +230,36 @@ export function Composer({ busy, disabled, tab, pinned, onTogglePin, vision, thi
               </select>
             </label>
           )}
+          <div className="flex overflow-hidden rounded-md border border-zinc-200 text-[11px] dark:border-zinc-700" role="group" aria-label="Mode">
+            <button
+              type="button"
+              aria-pressed={mode === 'act'}
+              title="Act: the agent can click, type and navigate (with your site permissions)"
+              className={`px-1.5 py-0.5 ${mode === 'act' ? 'bg-indigo-600 text-white' : 'text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'}`}
+              onClick={() => onMode('act')}
+            >
+              Act
+            </button>
+            <button
+              type="button"
+              aria-pressed={mode === 'ask'}
+              title="Page Q&A: read the page and answer; no actions"
+              className={`px-1.5 py-0.5 ${mode === 'ask' ? 'bg-indigo-600 text-white' : 'text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'}`}
+              onClick={() => onMode('ask')}
+            >
+              Ask
+            </button>
+          </div>
+          <button
+            type="button"
+            aria-label={recording ? 'Stop recording' : 'Record a workflow'}
+            title={recording ? 'Stop recording' : 'Record your own steps in this tab and save them as a / shortcut'}
+            disabled={!recording && (busy || !tab)}
+            onClick={recording ? onStopRecording : onRecord}
+            className={`rounded-md px-1.5 py-0.5 text-[11px] disabled:opacity-35 ${recording ? 'bg-red-600 text-white' : 'text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'}`}
+          >
+            ⏺
+          </button>
           <div className="flex-1" />
           {busy ? (
             <button type="button" onClick={onStop} title="Stop (Alt+Shift+S)" className="rounded-lg bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white dark:bg-zinc-100 dark:text-zinc-900">

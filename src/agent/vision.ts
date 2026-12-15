@@ -51,7 +51,7 @@ export function createLooker(provider: Provider, model: string, numCtx: number, 
       temperature: 0.1,
       numCtx,
       signal,
-      think: false,
+      // No `think`: the vision model may not support it, and the server default is safe.
     })) {
       if (chunk.type === 'content') text += chunk.text;
     }

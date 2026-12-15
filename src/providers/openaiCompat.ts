@@ -50,6 +50,7 @@ export class OpenAICompatProvider implements Provider {
         temperature: req.temperature,
         messages: toOpenAIMessages(req.messages),
         // `think` isn't sent: OpenAI-compatible servers have no common equivalent.
+        ...(req.format ? { response_format: { type: 'json_schema', json_schema: { name: 'data', schema: req.format } } } : {}),
         ...(req.tools?.length
           ? { tools: req.tools.map((t) => ({ type: 'function', function: t })) }
           : {}),

@@ -3,6 +3,10 @@ import { toLPError } from '../shared/errors';
 import { CHAT_PORT, isRpcRequest, type RpcRequest, type RpcResponse, type WorkerToPanel } from '../shared/messages';
 import { getSettings } from '../shared/settings';
 import { handleChatPort, stopAll } from './chatSession';
+import './contextMenu';
+import { recordStep } from './recorder';
+import { runSchedule } from './scheduler';
+import type { RecordedStep } from '../shared/recordings';
 
 const panelPorts = new Set<chrome.runtime.Port>();
 
@@ -33,8 +37,19 @@ chrome.commands.onCommand.addListener((command) => {
 });
 
 chrome.runtime.onMessage.addListener((msg: unknown, sender, sendResponse) => {
-  if (typeof msg === 'object' && msg !== null && (msg as { type?: unknown }).type === 'agent/stop' && sender.tab) {
+  const type = typeof msg === 'object' && msg !== null ? (msg as { type?: unknown }).type : undefined;
+  if (type === 'agent/stop' && sender.tab) {
     killSwitch();
+    return false;
+  }
+  if (type === 'record/step' && sender.tab?.id !== undefined) {
+    void recordStep(sender.tab.id, (msg as { step: Omit<RecordedStep, 'at' | 'thumb'> }).step);
+    return false;
+  }
+  // "Run now" from the options page (extension pages only, never content scripts).
+  if (type === 'schedule/run' && sender.id === chrome.runtime.id && sender.url?.startsWith(chrome.runtime.getURL(''))) {
+    void runSchedule(String((msg as { id?: unknown }).id));
+    sendResponse(true);
     return false;
   }
   if (!isRpcRequest(msg)) return false;

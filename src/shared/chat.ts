@@ -103,4 +103,8 @@ export interface UIMessage {
   stats?: ChatStats;
   error?: LPError;
   pending?: boolean;
+  /** User message sent through a "/" shortcut: its name (content holds the expanded prompt). */
+  shortcut?: string;
+  /** Page Q&A mode (no actions) for this message. */
+  mode?: 'act' | 'ask';
 }
