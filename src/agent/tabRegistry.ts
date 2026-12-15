@@ -1,13 +1,18 @@
 /**
  * Which tabs belong to WebHand. The truth is Chrome's own "WebHand" tab group, queried every
- * time, so it outlives a task and a service-worker restart. Session storage adds what Chrome
- * doesn't know: which tab is the user's, and which task opened each of the others.
+ * time. Local storage adds what Chrome doesn't know: which tab is the user's, and which task
+ * opened each of the others. It outlives an extension reload and a browser restart; the
+ * records are checked against the open tabs the first time they are read after either.
  *
  * A tab is only ever treated as "opened by WebHand" if there is a record of it. A tab that is
- * in the group without a record (the user dragged it in, or the extension was reloaded, which
- * empties session storage) is "unknown" and is never closed without asking.
+ * in the group without a record (the user dragged it in, or it couldn't be recognised after a
+ * restart) is "unknown" and is never closed without asking.
  */
+import { rematch, revalidate, tabUrl, type Registry } from './tabMatch';
+
 const KEY = 'agent/tabs';
+/** In session storage, which a reload and a restart both empty: the records were checked. */
+const CHECKED = 'agent/tabsChecked';
 export const GROUP_TITLE = 'WebHand';
 
 export interface TabRecord {
@@ -20,12 +25,8 @@ export interface TabRecord {
   grouped: boolean;
   /** opened: the user's tab the task started from. */
   origin?: number;
-}
-
-interface Registry {
-  /** WebHand groups by id, so a group the user renames is still recognised. */
-  groups: number[];
-  tabs: Record<string, TabRecord>;
+  /** Its last address, to find it again after a restart. Never stored for incognito tabs. */
+  url?: string;
 }
 
 export interface OwnedTab {
@@ -40,8 +41,31 @@ export interface OwnedTab {
 /** Tasks running now. In memory on purpose: a task can't outlive its worker. */
 export const liveTasks = new Set<string>();
 
+const read = async (): Promise<Registry> => ((await chrome.storage.local.get(KEY))[KEY] as Registry | undefined) ?? { groups: [], tabs: {} };
+
+let checked: Promise<void> | undefined;
+/** Once per reload or restart, before anything uses the records. */
+function check(): Promise<void> {
+  return (checked ??= (async () => {
+    if ((await chrome.storage.session.get(CHECKED))[CHECKED]) return;
+    const [reg, tabs, groups] = await Promise.all([read(), chrome.tabs.query({}), chrome.tabGroups.query({})]);
+    const now = Date.now();
+    const valid = revalidate(reg, tabs, groups, GROUP_TITLE, now);
+    await chrome.storage.local.set({ [KEY]: rematch(valid, tabs, new Set(valid.groups), now) });
+    await chrome.storage.session.set({ [CHECKED]: true });
+  })());
+}
+
 async function load(): Promise<Registry> {
-  return ((await chrome.storage.session.get(KEY))[KEY] as Registry | undefined) ?? { groups: [], tabs: {} };
+  await check();
+  return read();
+}
+
+/** Tabs may come back a while after Chrome starts: look again for the ones still missing. */
+async function findLost(): Promise<void> {
+  if (!(await load()).lost?.length) return;
+  const [tabs, groups] = await Promise.all([chrome.tabs.query({}), webhandGroups()]);
+  await update((r) => void Object.assign(r, rematch(r, tabs, new Set(groups.map((g) => g.id)), Date.now())));
 }
 
 let queue: Promise<unknown> = Promise.resolve();
@@ -50,13 +74,17 @@ function update(fn: (r: Registry) => void): Promise<void> {
   const next = queue.then(async () => {
     const r = await load();
     fn(r);
-    await chrome.storage.session.set({ [KEY]: r });
+    await chrome.storage.local.set({ [KEY]: r });
   });
   queue = next.catch(() => {});
   return next;
 }
 
-export const recordTab = (id: number, rec: TabRecord) => update((r) => void (r.tabs[id] = rec));
+export async function recordTab(id: number, rec: TabRecord): Promise<void> {
+  const tab = await chrome.tabs.get(id).catch(() => null);
+  const url = tab && !tab.incognito ? tabUrl(tab) : '';
+  await update((r) => void (r.tabs[id] = { ...rec, ...(url ? { url } : {}) }));
+}
 export const getRecord = async (id: number): Promise<TabRecord | undefined> => (await load()).tabs[id];
 
 export const markGrouped = (groupId: number, ids: number[]) =>
@@ -81,6 +109,7 @@ const byPosition = (a: chrome.tabs.Tab, b: chrome.tabs.Tab) => a.windowId - b.wi
  * user's tab that sits in a group of their own). `also`: tabs to include in any case.
  */
 export async function ownedTabs(also: number[] = []): Promise<OwnedTab[]> {
+  await findLost();
   const [reg, groups, all] = await Promise.all([load(), webhandGroups(), chrome.tabs.query({})]);
   const groupIds = new Set(groups.map((g) => g.id));
   const open = all.filter((t): t is chrome.tabs.Tab & { id: number } => t.id !== undefined).sort(byPosition);
@@ -129,9 +158,33 @@ export async function closeTabs(ids: number[]): Promise<{ closed: number[]; stil
 
 /** Keep the records in step with Chrome. Call once, when the worker starts. */
 export function watchTabs(): void {
-  chrome.tabs.onRemoved.addListener((id) => {
-    void getRecord(id).then((rec) => rec && update((r) => void delete r.tabs[id]));
+  void check();
+  chrome.tabs.onRemoved.addListener((id, { isWindowClosing }) => {
+    void getRecord(id).then(
+      (rec) =>
+        rec &&
+        update((r) => {
+          // Quitting Chrome closes its windows too: keep the record in case the tab comes back.
+          if (isWindowClosing && rec.url && rec.grouped) r.lost = [...(r.lost ?? []), { ...rec, id, at: Date.now() }];
+          delete r.tabs[id];
+        }),
+    );
   });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Restored tabs arrive one by one: look once they have settled, so duplicates are seen together. */
+  const lookAgain = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => void findLost(), 500);
+  };
+  chrome.tabs.onUpdated.addListener((id, change, tab) => {
+    if (change.url === undefined && change.groupId === undefined) return;
+    void getRecord(id).then((rec) => {
+      if (!rec) return lookAgain();
+      if (change.url && !tab.incognito) void update((r) => void (r.tabs[id] && (r.tabs[id].url = change.url as string)));
+    });
+  });
+  chrome.tabs.onCreated.addListener(lookAgain);
+  chrome.tabGroups.onUpdated.addListener(lookAgain);
   // Memory Saver can swap a discarded tab for one with a new id.
   chrome.tabs.onReplaced.addListener((added, removed) => {
     void getRecord(removed).then(

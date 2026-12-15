@@ -3,6 +3,14 @@ import { fileURLToPath } from 'node:url';
 
 const DIST = fileURLToPath(new URL('../../dist', import.meta.url));
 
+/** Chromium with the built extension, on a profile folder ('' = temporary). */
+export const launchExtension = (userDataDir: string, launchArgs: string[] = [], realViewport = false): Promise<BrowserContext> =>
+  chromium.launchPersistentContext(userDataDir, {
+    channel: 'chromium',
+    args: [`--disable-extensions-except=${DIST}`, `--load-extension=${DIST}`, ...launchArgs],
+    ...(realViewport ? { viewport: null } : {}),
+  });
+
 /** Fixtures: a Chromium context with the built extension loaded, and its id. */
 export const test = base.extend<{ context: BrowserContext; worker: Worker; extensionId: string; launchArgs: string[]; realViewport: boolean; userDataDir: string }>({
   /** Profile folder ('' = a fresh temporary one). */
@@ -12,11 +20,7 @@ export const test = base.extend<{ context: BrowserContext; worker: Worker; exten
   /** No Playwright viewport emulation (real window size and DPR). */
   realViewport: [false, { option: true }],
   context: async ({ launchArgs, realViewport, userDataDir }, use) => {
-    const context = await chromium.launchPersistentContext(userDataDir, {
-      channel: 'chromium',
-      args: [`--disable-extensions-except=${DIST}`, `--load-extension=${DIST}`, ...launchArgs],
-      ...(realViewport ? { viewport: null } : {}),
-    });
+    const context = await launchExtension(userDataDir, launchArgs, realViewport);
     await use(context);
     await context.close();
   },
@@ -38,6 +42,11 @@ export const expect = test.expect;
 export async function openPanelFor(context: BrowserContext, worker: Worker, extensionId: string, url: string): Promise<{ page: Page; panel: Page }> {
   const page = await context.newPage();
   await page.goto(url);
+  return { page, panel: await openPanelOn(context, worker, extensionId, page) };
+}
+
+/** The same for a tab that is already open. */
+export async function openPanelOn(context: BrowserContext, worker: Worker, extensionId: string, page: Page): Promise<Page> {
   await page.bringToFront();
   const windowId = await worker.evaluate(async (u) => {
     const tabs = await chrome.tabs.query({ url: u });
@@ -54,7 +63,7 @@ export async function openPanelFor(context: BrowserContext, worker: Worker, exte
     ),
   ]);
   await panel.waitForLoadState();
-  return { page, panel };
+  return panel;
 }
 
 export async function useProvider(worker: Worker, baseUrl: string, model: string, extra: Record<string, unknown> = {}): Promise<void> {

@@ -414,6 +414,11 @@ hidden injection text on purpose.
 **Tab isolation.** The agent works only in its own tab group. It never lists or touches
 your other tabs, and never closes the tab where the task started without asking you.
 
+**Tab ownership** survives extension reloads and browser restarts. WebHand keeps the address
+of each tab it opened in `chrome.storage.local` (never for incognito tabs) and finds restored
+tabs again by that address inside the WebHand group. If it can't be sure, it treats the tab
+as yours and asks before closing it.
+
 **Unattended runs** (scheduled tasks) skip anything that needs approval or an answer, and
 report it as "needs you".
 

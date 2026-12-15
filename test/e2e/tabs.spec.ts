@@ -3,10 +3,13 @@
  * ("close all tabs that you have opened except original one") listed one tab and claimed
  * they were all closed.
  */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { BrowserContext, Page, Worker } from '@playwright/test';
 import { startFakeOllama, type FakeOllama, type ScriptStep } from './fake-ollama';
 import { startFixtures } from './fixtures-server';
-import { expect, openPanelFor, test, useProvider } from './extension';
+import { expect, launchExtension, openPanelFor, openPanelOn, test, useProvider } from './extension';
 
 let ollama: FakeOllama;
 let fixtures: { url: string; close: () => Promise<void> };
@@ -166,11 +169,11 @@ test('result card: "WebHand opened N tabs" with Keep and Close them', async ({ c
   for (const p of [page, other]) expect(p.isClosed()).toBe(false);
 });
 
-test('tabs with no record (extension reloaded) are reported, and closed only after the user approves', async ({ context, worker, extensionId }) => {
+test('tabs with no record are reported, and closed only after the user approves', async ({ context, worker, extensionId }) => {
   const { page, panel } = await setup(context, worker, extensionId);
   ollama.script([open(1), open(2), done('Read two.')]);
   await run(panel, 'read two articles');
-  await panel.evaluate(() => chrome.storage.session.remove('agent/tabs'));
+  await panel.evaluate(() => chrome.storage.local.remove('agent/tabs'));
   await page.bringToFront();
   ollama.script([{ calls: [{ name: 'tabs_close_all_opened' }] }, { calls: [{ name: 'tabs_close_all_opened', args: { include_unrecorded: true } }] }, done('Closed the 2 tabs.')]);
   const box = panel.getByRole('textbox', { name: 'Message' });
@@ -205,4 +208,75 @@ test('a starting tab in the user\'s own group stays there, and their group is of
     return (await chrome.tabs.query({ groupId: g!.id })).length;
   });
   expect(work).toBe(2);
+});
+
+const closeOpened: ScriptStep[] = [{ calls: [{ name: 'tabs_close_all_opened' }] }];
+
+test('the extension is reloaded: "close the tabs you opened" closes exactly the 3 it opened', async ({ context, worker, extensionId }) => {
+  const { page, other, panel } = await setup(context, worker, extensionId);
+  ollama.script([open(1), open(2), open(3), done('Read three.')]);
+  await run(panel, 'research three articles');
+  // A tab of mine in the same group must survive.
+  const created = context.waitForEvent('page');
+  await panel.evaluate(async (url) => {
+    const [g] = await chrome.tabGroups.query({ title: 'WebHand' });
+    const t = await chrome.tabs.create({ windowId: g!.windowId, url });
+    await chrome.tabs.group({ groupId: g!.id, tabIds: [t.id!] });
+  }, `${fixtures.url}/forms.html`);
+  const mine = await created;
+  await mine.waitForLoadState();
+
+  // The Reload button in chrome://extensions. Without developer mode Chrome would disable us instead.
+  const extensions = await context.newPage();
+  await extensions.goto('chrome://extensions');
+  const again = context.waitForEvent('serviceworker');
+  await extensions.evaluate(async (id) => {
+    const dev = (chrome as unknown as { developerPrivate: { updateProfileConfiguration(o: object): Promise<void>; reload(id: string, o: object): Promise<void> } }).developerPrivate;
+    await dev.updateProfileConfiguration({ inDeveloperMode: true });
+    await dev.reload(id, { failQuietly: true });
+  }, extensionId);
+  const reloaded = await again;
+  await extensions.close();
+  expect(agentPages(context)).toHaveLength(3);
+
+  await page.bringToFront();
+  const panel2 = await openPanelOn(context, reloaded, extensionId, page);
+  ollama.script([...closeOpened, done('Closed 3 tabs.')]);
+  await run(panel2, 'close the tabs you opened');
+  expect(last()).toMatch(/^Closed 3 tabs:/);
+  expect(agentPages(context)).toHaveLength(0);
+  for (const p of [page, other, mine]) expect(p.isClosed()).toBe(false);
+});
+
+test('Chrome is restarted: restored tabs are recognised by URL and group', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'webhand-restart-'));
+  try {
+    let context = await launchExtension(dir);
+    let worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+    const id = new URL(worker.url()).host;
+    const { panel } = await setup(context, worker, id);
+    ollama.script([open(1), open(2), open(3), done('Read three.')]);
+    await run(panel, 'research three articles');
+    const ids = () => worker.evaluate(async () => (await chrome.tabs.query({})).filter((t) => t.url?.includes('article.html?n=')).map((t) => t.id!));
+    const before = await ids();
+    expect(before).toHaveLength(3);
+    await panel.close();
+    await context.close();
+
+    context = await launchExtension(dir, ['--restore-last-session']);
+    worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+    await expect.poll(async () => (await ids()).length, { timeout: 15_000 }).toBe(3);
+    const after = await ids();
+    expect(after.filter((x) => before.includes(x))).toEqual([]); // new ids: only URL + group can match
+    const page = context.pages().find((p) => p.url().includes('sharepoint.html'))!;
+    const panel2 = await openPanelOn(context, worker, id, page);
+    ollama.script([...closeOpened, done('Closed 3 tabs.')]);
+    await run(panel2, 'close the tabs you opened');
+    expect(last()).toMatch(/^Closed 3 tabs:/);
+    expect(await ids()).toEqual([]);
+    expect(page.isClosed()).toBe(false);
+    await context.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
