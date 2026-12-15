@@ -11,10 +11,66 @@ It runs on **local models**: [Ollama](https://ollama.com), or any OpenAI-compati
 (LM Studio, llama.cpp, vLLM). **No cloud calls and no telemetry.** Your pages, prompts and
 history never leave your computer.
 
+## How it works
+
+Everything runs on your computer. WebHand sits between you, your local model and the page.
+
+```mermaid
+flowchart LR
+  subgraph PC["🖥️ Your computer: nothing leaves it"]
+    direction LR
+    U(["🙂 You"])
+    subgraph CH["Chrome"]
+      direction TB
+      P["💬 WebHand side panel<br/>chat · approvals · Stop"]
+      W["🧠 WebHand agent<br/>(extension service worker)"]
+      T["🌐 Web page<br/>in the purple WebHand tab group"]
+      P <--> W
+      W <-->|"reads the page outline<br/>clicks and types (trusted input)"| T
+    end
+    M[("🦙 Local model<br/>Ollama · LM Studio · llama.cpp · vLLM")]
+    V[("👁️ Vision model<br/>(optional)")]
+    C["🔌 MCP client<br/>Claude Code · VS Code · Cursor"]
+    U -->|"“Open the Security folder”"| P
+    W <-->|"prompt + tool list<br/>⇄ tool calls"| M
+    W <-.->|"screenshots ⇄ descriptions"| V
+    C <-.->|"MCP bridge (stdio + native messaging)"| W
+  end
+```
+
+Each task is a loop. WebHand reads the page, the local model picks one tool, WebHand runs
+it and reports what changed. Risky steps wait for you.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor You
+  participant WH as WebHand
+  participant LM as Local model
+  participant Page as Web page
+  You->>WH: "Create a folder named Reports"
+  loop until the model calls done
+    WH->>Page: read the page outline
+    Page-->>WH: [12] button "New", [13] row "Docs" ...
+    WH->>LM: task + tools + outline (marked as untrusted data)
+    LM-->>WH: tool call, e.g. click(ref 12)
+    opt risky action, or site set to "Ask before acting"
+      WH->>You: Approve? (target highlighted on the page)
+      You-->>WH: Approve
+    end
+    WH->>Page: trusted click, then wait until the page settles
+    Page-->>WH: what changed: new items, new tab, message
+    WH->>LM: tool result (or NO VISIBLE CHANGE)
+  end
+  LM-->>WH: done("Created folder Reports")
+  WH-->>You: result card
+```
+
 ---
 
 ## Contents
 
+- [How it works](#how-it-works)
 - [Highlights](#highlights)
 - [Quick start](#quick-start)
 - [Model setup](#model-setup)
@@ -194,24 +250,77 @@ shows **ON** and the page has a purple border glow.
 One file per tool in [`src/tools/`](src/tools). Every tool has a typed JSON schema, and
 arguments are validated before a tool runs.
 
-| Group | Tools |
-|---|---|
-| **Read** | `read_page`, `get_text`, `find` (scrolls virtualized lists), `screenshot`, `zoom`, `look`, `extract_data` (schema-validated JSON via structured output), `extract_table` (CSV/JSON), `read_pdf`, `search_history`, `bookmarks`, `read_console`, `read_network` |
-| **Act** | `click`, `type`, `key_press`, `form_input`, `scroll`, `hover`, `drag`, `upload_file`, `handle_dialog`, `navigate`, `reload`, `wait`, `select_text`, `clipboard_write`, `download`, `resize_window`, `run_js` (opt-in) |
-| **Tabs** | `tabs_list`, `switch_tab`, `tabs_create`, `tabs_close` (only the agent's own tabs) |
-| **Task** | `ask_user`, `update_plan`, `notes`, `record_gif`, `done` |
+**Approval** column:
 
-Notes on specific tools:
+- **No**: never asks.
+- **Ask mode**: asks on sites set to "Ask before acting", and always for risky targets (Delete, Send, Buy, Share, Move, payment forms).
+- **Always**: asks every time, in every mode.
 
-- **`read_console` / `read_network`** show console messages, uncaught errors and requests.
-  You can filter by level, regex, URL or status (`404`, `5xx`). Logging starts when WebHand
-  attaches to the tab, so ask it to reload to catch what happens on load.
-- **`resize_window`** emulates `mobile` (390×844, touch), `tablet` or `desktop` viewports,
-  or any width×height. It resets when the task ends.
-- **`record_gif`** records frames before and after each action, with step captions. The GIF
-  appears in the panel with a download link.
-- **`run_js`** is **off by default** (options → Developer tools). When on, every run asks
-  you and shows the code.
+### Reading
+
+| Tool | What it does | Approval |
+|---|---|---|
+| `read_page` | Fresh outline of the page, one line per element with a ref (`[12] button "Sign in"`) | No |
+| `get_text` | Readable main text of the page (article, post, document), without menus and footers | No |
+| `find` | Finds elements by text or name. Scrolls long and virtualized lists to reach them | No |
+| `screenshot` | Visible area, full page, or one element. Optional numbered boxes that match refs | No |
+| `zoom` | Full-resolution crop of one element or region, to read small text, icons or charts | No |
+| `look` | Answers a visual question, using the model's own vision or the vision model | No |
+| `extract_data` | JSON that matches a schema you give, using structured output, then validated | No |
+| `extract_table` | A table or ARIA grid as CSV or JSON (header row as keys) | No |
+| `read_pdf` | Text of the PDF in the tab or at a URL, by page range | No |
+| `search_history` | Searches your browsing history by title or URL | No |
+| `bookmarks` | Searches your bookmarks by title or URL | No |
+| `read_console` | Console messages and uncaught errors, filtered by level and regex | No |
+| `read_network` | Network requests with status, type, size and time, filtered by URL, status (`404`, `5xx`) or failed only | No |
+
+### Acting
+
+| Tool | What it does | Approval |
+|---|---|---|
+| `click` | Clicks an element by ref, or at screenshot coordinates (hit-tested; reports what was there) | Ask mode |
+| `type` | Types into text fields and editors only. `clear` replaces the text, `submit` presses Enter. Refuses password fields | Ask mode |
+| `key_press` | Presses a key or shortcut (`Enter`, `Escape`, `Control+a`) | Ask mode |
+| `form_input` | Sets a select option, checkbox, radio, switch, date, number or range | Ask mode |
+| `scroll` | Scrolls the page or its main list, or brings a ref into view | No |
+| `hover` | Hovers an element to open menus and tooltips | No |
+| `drag` | Drags element to element or point to point (sliders, kanban, drop zones) | Ask mode |
+| `upload_file` | Uploads a file you pick in the panel into a file input or drop zone | **Always** |
+| `handle_dialog` | Answers an alert, confirm, prompt or "leave page?" dialog | Ask mode (OK only) |
+| `navigate` | Goes to a URL, or back / forward | No |
+| `reload` | Reloads the page | No |
+| `wait` | Waits for a time, for some text to appear, or for a selector to match | No |
+| `select_text` | Highlights the text of an element, or part of it | No |
+| `clipboard_write` | Copies text to your clipboard | Ask mode |
+| `download` | Saves a URL, or text the agent made (CSV, JSON…), to Downloads | **Always** |
+| `resize_window` | Emulates a `mobile`, `tablet` or `desktop` viewport, or any size. Reset at task end | No |
+| `run_js` | Runs JavaScript in the page and returns the result. **Off by default**; shows the code | **Always** |
+
+### Tabs
+
+The tab tools see and touch only the agent's own tabs: the tab it started in, plus tabs it
+opened.
+
+| Tool | What it does | Approval |
+|---|---|---|
+| `tabs_list` | Lists the agent's tabs with id, title and URL | No |
+| `switch_tab` | Continues in another of its tabs, for example one an action just opened | No |
+| `tabs_create` | Opens a URL in a new tab in the WebHand group | No |
+| `tabs_close` | Closes a tab it opened; never the tab you started in | No |
+
+### Task
+
+| Tool | What it does | Approval |
+|---|---|---|
+| `ask_user` | Asks you a question, with optional answer buttons (sign-ins, CAPTCHAs, 2FA, choices) | No |
+| `update_plan` | Visible checklist for multi-step tasks | No |
+| `notes` | Scratchpad that stays visible even after old steps are trimmed from the context | No |
+| `record_gif` | Records actions as an animated GIF, with frames before and after each step | No |
+| `done` | Ends the task with a summary of the verified outcome, shown as a result card | No |
+
+Over the [MCP bridge](#mcp-bridge-drive-the-browser-from-claude-code), clients get the
+reading, acting, tab and developer tools. They don't get `ask_user`, `update_plan`,
+`notes`, `record_gif` or `done`.
 
 ## Safety model
 
