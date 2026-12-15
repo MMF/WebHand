@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { UIMessage } from '../../src/shared/chat';
 import { applyWorkerEvent, messageText } from '../../src/shared/chatReducer';
-import { filterConversations, titleFor, toMarkdown, type Conversation } from '../../src/shared/historyStore';
+import { filterConversations, groupRuns, runLine, titleFor, toMarkdown, type Conversation } from '../../src/shared/historyStore';
 import { addStep, stepsToText, type RecordedStep } from '../../src/shared/recordings';
-import { describeRepeat, nextRun, shortAnswer } from '../../src/shared/schedules';
+import { describeRepeat, isActive, nextRun, parseAlert, runPrompt, shortAnswer, shouldNotify } from '../../src/shared/schedules';
 import { expandShortcut, normalizeName, parseSlash, suggest, type Shortcut } from '../../src/shared/shortcuts';
 import { validateArgs, validateValue } from '../../src/shared/validate';
 
@@ -158,4 +158,69 @@ describe('shortAnswer (scheduled run notifications)', () => {
     expect(shortAnswer('```\na\n\nb\nc\n```')).toBe('a\nb');
     expect(shortAnswer(undefined)).toBe('');
   });
+});
+
+describe('schedules: active days and hours', () => {
+  const at = (x: string) => new Date(x).getTime();
+  // 2026-12-18 is a Friday.
+  const market = { repeat: 'hourly', start: '2026-12-01T09:30:00', days: [1, 2, 3, 4, 5], from: '17:30', to: '00:00', enabled: true } as const;
+  it('Mon–Fri 17:30–00:00, hourly', () => {
+    const days = { ...market, days: [...market.days] };
+    const runs: number[] = [];
+    for (let t: number | null = at('2026-12-18T12:00:00'); t !== null && runs.length < 8; ) if ((t = nextRun(days, t))) runs.push(t);
+    expect(runs).toEqual(['18T17:30', '18T18:30', '18T19:30', '18T20:30', '18T21:30', '18T22:30', '18T23:30', '21T17:30'].map((x) => at(`2026-12-${x}:00`)));
+    expect(describeRepeat(days)).toBe('Every hour at :30, Mon–Fri 17:30–00:00');
+  });
+  it('hours past midnight belong to the day they started on', () => {
+    const night = { repeat: 'hourly' as const, days: [5], from: '22:00', to: '02:00' };
+    expect(isActive(night, at('2026-12-18T23:00:00'))).toBe(true);
+    expect(isActive(night, at('2026-12-19T01:00:00'))).toBe(true);
+    expect(isActive(night, at('2026-12-19T02:00:00'))).toBe(false);
+    expect(isActive(night, at('2026-12-18T01:00:00'))).toBe(false);
+  });
+  it('daily on some days; null when the hours leave no start time', () => {
+    expect(nextRun({ repeat: 'daily', start: '2026-12-01T08:30:00', days: [1, 3], enabled: true }, at('2026-12-18T10:00:00'))).toBe(at('2026-12-21T08:30:00'));
+    expect(describeRepeat({ repeat: 'daily', start: '2026-12-01T08:30:00', days: [0, 3] })).toMatch(/, Wed, Sun$/);
+    expect(nextRun({ repeat: 'hourly', start: '2026-12-01T08:30:00', from: '10:00', to: '10:15', enabled: true }, at('2026-12-18T10:00:00'))).toBeNull();
+  });
+});
+
+describe('schedules: when to notify', () => {
+  it('reads and removes the ALERT line, in the forms models write it', () => {
+    expect(parseAlert('NVDA $99\nALERT: yes')).toEqual({ answer: 'NVDA $99', alert: true });
+    expect(parseAlert('NVDA $120\n\n**ALERT: No.**')).toEqual({ answer: 'NVDA $120', alert: false });
+    expect(parseAlert('The page says ALERT: yes to cookies')).toEqual({ answer: 'The page says ALERT: yes to cookies' });
+  });
+  const ok = (result: string, alert?: boolean) => ({ status: 'ok' as const, message: result, result, alert });
+  it('changed: first run, then only a new answer', () => {
+    expect(shouldNotify({ notify: 'changed' }, ok('a'))).toBe(true);
+    const before = { notify: 'changed', lastStatus: 'ok', lastAnswer: 'a b', lastResult: 'a b' } as const;
+    expect(shouldNotify(before, ok('a  b\n'))).toBe(false);
+    expect(shouldNotify(before, ok('a c'))).toBe(true);
+  });
+  it('condition: yes, or no verdict at all', () => {
+    expect(shouldNotify({ notify: 'condition' }, ok('a', true))).toBe(true);
+    expect(shouldNotify({ notify: 'condition' }, ok('a', false))).toBe(false);
+    expect(shouldNotify({ notify: 'condition' }, ok('a'))).toBe(true);
+  });
+  it('the same trouble is told once', () => {
+    const failed = { status: 'error' as const, message: 'No connection' };
+    expect(shouldNotify({ notify: 'condition', lastStatus: 'ok' }, failed)).toBe(true);
+    expect(shouldNotify({ notify: 'condition', lastStatus: 'error', lastAnswer: 'No connection' }, failed)).toBe(false);
+    expect(shouldNotify({ lastStatus: 'error', lastAnswer: 'No connection' }, failed)).toBe(true); // always
+  });
+  it('the prompt carries the last answer as data, and the condition', () => {
+    expect(runPrompt({}, 'Price?')).toBe('Price?');
+    const p = runPrompt({ notify: 'condition', condition: 'below $100', lastResult: 'NVDA $120' }, 'Price?');
+    expect(p).toMatch(/^Price\?\n\n.*never copy it[^]*<untrusted_page_content[^>]*>\nNVDA \$120\n<[^]*Condition to check: below \$100\n.*"ALERT: yes"/);
+  });
+});
+
+it('history lists the runs of a schedule together, newest first', () => {
+  const c = (id: string, at: number, o: Partial<Conversation> = {}): Conversation => ({ id, title: id, createdAt: at, updatedAt: at, source: 'chat', messages: [{ id: 'a', role: 'assistant', content: '', parts: [{ kind: 'text', text: `answer ${id}\nmore` }] }], ...o });
+  const run = (id: string, at: number, o: Partial<Conversation> = {}) => c(id, at, { source: 'schedule', scheduleName: 'NVDA', ...o });
+  const g = groupRuns([run('sched-n-3', 3, { scheduleId: 'n', outcome: { status: 'ok', answer: '$3' } }), c('chat', 2), run('sched-n-1', 1)]);
+  expect(g).toHaveLength(2);
+  expect(g[0]).toMatchObject({ name: 'NVDA', runs: [{ id: 'sched-n-3' }, { id: 'sched-n-1' }] });
+  expect((g[0] as { runs: Conversation[] }).runs.map(runLine)).toEqual(['$3', 'answer sched-n-1']);
 });

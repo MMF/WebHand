@@ -270,3 +270,63 @@ test('scheduled task: the notification is the answer alone, in the format asked 
   );
   await expect(panel.getByTestId('result-card')).toContainText(line);
 });
+
+test('scheduled task: hours and days, notify on a condition, the previous answer, and the list of runs', async ({ context, worker, extensionId }) => {
+  await useProvider(worker, ollama.url, 'fake-agent:8b');
+  await worker.evaluate(() => {
+    const g = globalThis as unknown as { notes: string[] };
+    g.notes = [];
+    chrome.notifications.create = ((id: string, o: { message?: string }) => (g.notes.push(o.message ?? ''), Promise.resolve(id))) as unknown as typeof chrome.notifications.create;
+  });
+  const options = await context.newPage();
+  await options.goto(`chrome-extension://${extensionId}/src/options/index.html#schedules`);
+  await options.getByRole('button', { name: 'New scheduled task' }).click();
+  await options.getByLabel('Schedule name').fill('NVDA');
+  await options.getByLabel('Schedule prompt').fill('Get the NVDA price.');
+  await options.getByLabel('Schedule page').fill(`${fixtures.url}/article.html`);
+  await options.getByLabel('Repeat').selectOption('hourly');
+  await options.getByLabel('When', { exact: true }).fill('2026-12-01T09:30');
+  for (const d of ['Saturday', 'Sunday']) await options.getByRole('button', { name: d }).click();
+  await options.getByLabel('Active from').fill('17:40');
+  await options.getByLabel('Active until').fill('18:10');
+  await options.getByLabel('Notify me').selectOption('condition');
+  await options.getByLabel('Condition').fill('the price is below $100');
+  await options.getByRole('button', { name: 'Save schedule' }).click();
+  await expect(options.getByText('It would never run')).toBeVisible(); // :30 is not in 17:40–18:10
+  await options.getByLabel('Active from').fill('17:30');
+  await options.getByLabel('Active until').fill('00:00');
+  await options.getByRole('button', { name: 'Save schedule' }).click();
+  await expect(options.getByTestId('schedule-list')).toContainText('Every hour at :30, Mon–Fri 17:30–00:00');
+  const next = new Date((await worker.evaluate(async () => (await chrome.alarms.getAll())[0]!.scheduledTime)));
+  expect(next.getMinutes()).toBe(30);
+  expect(next.getHours() * 60 + 30).toBeGreaterThanOrEqual(17 * 60 + 30);
+  expect([1, 2, 3, 4, 5]).toContain(next.getDay());
+
+  const lastRun = options.getByTestId('schedule-last');
+  const runWith = async (result: string, shown: string) => {
+    ollama.script([{ calls: [{ name: 'done', args: { summary: 'Read it.', result } }] }]);
+    await options.getByRole('button', { name: 'Run now' }).click();
+    await expect(lastRun).toContainText(shown, { timeout: 20_000 });
+  };
+  await runWith('NVDA $120\nALERT: no', 'ok · NVDA $120');
+  await expect(lastRun).not.toContainText('ALERT');
+  expect(ollama.requests.at(-1)!.messages.at(-1)!.content).toMatch(/Condition to check: the price is below \$100/);
+  expect(ollama.requests.at(-1)!.messages.at(-1)!.content).not.toContain('Your answer last time');
+  await runWith('NVDA $99\nALERT: yes', 'ok · NVDA $99');
+  expect(ollama.requests.at(-1)!.messages.at(-1)!.content).toMatch(/Your answer last time[^]*NVDA \$120/);
+  const notes = () => worker.evaluate(() => (globalThis as unknown as { notes: string[] }).notes);
+  await expect.poll(notes).toEqual(['NVDA $99']);
+
+  const { panel } = await openPanelFor(context, worker, extensionId, `${fixtures.url}/forms.html`);
+  await panel.getByRole('button', { name: 'History' }).click();
+  await expect(panel.getByTestId('history-item')).toHaveCount(1);
+  await expect(panel.getByTestId('history-item')).toContainText(/⏰ NVDA\s*2 runs/);
+  const runs = panel.getByTestId('schedule-run');
+  await expect(runs).toHaveText([/\d.*NVDA \$99$/, /\d.*NVDA \$120$/]);
+  await runs.nth(1).click();
+  await expect(panel.getByTestId('result-card')).toContainText('NVDA $120');
+  // Opening a run must not turn it into an ordinary chat.
+  await panel.getByRole('button', { name: 'History' }).click();
+  await expect(panel.getByTestId('history-item')).toHaveCount(1);
+  await expect(runs).toHaveCount(2);
+});

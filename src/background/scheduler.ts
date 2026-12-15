@@ -11,7 +11,7 @@ import { applyWorkerEvent } from '../shared/chatReducer';
 import { toLPError } from '../shared/errors';
 import { saveConversation } from '../shared/historyStore';
 import { getRecording, stepsToText } from '../shared/recordings';
-import { getSchedules, nextRun, onSchedulesChanged, shortAnswer, updateSchedule, type Schedule } from '../shared/schedules';
+import { getSchedules, isActive, nextRun, onSchedulesChanged, parseAlert, runPrompt, shortAnswer, shouldNotify, updateSchedule, type Schedule } from '../shared/schedules';
 import { getSettings } from '../shared/settings';
 import { expandShortcut, getShortcuts, parseSlash } from '../shared/shortcuts';
 import { OPEN_RUN_KEY, type OpenRunRequest } from '../shared/openRun';
@@ -84,7 +84,7 @@ export async function runSchedule(id: string): Promise<void> {
       think: settings.thinkLevel,
       windowId: windowId ?? chrome.windows.WINDOW_ID_CURRENT,
       history: [],
-      userText: text,
+      userText: runPrompt(s, text),
       screenshot: false,
       unattended: true,
       ...(tabId !== undefined ? { tabId } : { noTab: true }),
@@ -105,18 +105,23 @@ export async function runSchedule(id: string): Promise<void> {
     const needsYou = tools.some((t) => t.status === 'denied');
     const status: Schedule['lastStatus'] = last?.error ? 'error' : needsYou ? 'needs-you' : 'ok';
     // The answer alone: what the agent did is in History.
-    const answer = `${outcome.unconfirmed ? 'Not confirmed: ' : ''}${shortAnswer(outcome.answer) || 'Finished without an answer. Open the run in History for details.'}`;
+    const { answer: full, alert } = s.notify === 'condition' ? parseAlert(outcome.answer ?? '') : { answer: outcome.answer ?? '', alert: undefined };
+    const result = full.slice(0, 4000);
+    const answer = `${outcome.unconfirmed ? 'Not confirmed: ' : ''}${shortAnswer(full) || 'Finished without an answer. Open the run in History for details.'}`;
+    const message = last?.error ? last.error.message : answer;
     const convId = `sched-${s.id}-${Date.now()}`;
-    await saveConversation({ id: convId, messages: conv, source: 'schedule', scheduleName: s.name });
-    await updateSchedule(s.id, { lastRun: Date.now(), lastStatus: status, lastAnswer: last?.error ? last.error.message : answer, ...(s.repeat === 'once' ? { enabled: false } : {}) });
-    await chrome.notifications
-      .create(`${RUN}|${windowId ?? ''}|${convId}`, {
-        type: 'basic',
-        iconUrl: chrome.runtime.getURL('icons/icon-128.png'),
-        title: s.name,
-        message: last?.error ? `Failed: ${last.error.message}` : `${needsYou ? 'Needs you: ' : ''}${answer}`,
-      })
-      .catch(() => {});
+    await saveConversation({ id: convId, messages: conv, source: 'schedule', scheduleName: s.name, scheduleId: s.id, outcome: { status, answer: message.split('\n')[0] ?? '' } });
+    await updateSchedule(s.id, { lastRun: Date.now(), lastStatus: status, lastAnswer: message, ...(!last?.error && result ? { lastResult: result } : {}), ...(s.repeat === 'once' ? { enabled: false } : {}) });
+    if (shouldNotify(s, { status, message, result, alert })) {
+      await chrome.notifications
+        .create(`${RUN}|${windowId ?? ''}|${convId}`, {
+          type: 'basic',
+          iconUrl: chrome.runtime.getURL('icons/icon-128.png'),
+          title: s.name,
+          message: last?.error ? `Failed: ${message}` : `${needsYou ? 'Needs you: ' : ''}${answer}`,
+        })
+        .catch(() => {});
+    }
   } finally {
     clearInterval(keepAlive);
     if (tabId !== undefined) await chrome.tabs.remove(tabId).catch(() => {});
@@ -147,8 +152,15 @@ chrome.notifications.onClicked.addListener((id) => {
   })();
 });
 
+async function onDue(id: string): Promise<void> {
+  const s = (await getSchedules()).find((x) => x.id === id);
+  // An alarm missed while the computer slept fires on waking, maybe outside the active hours.
+  if (s && !isActive(s, Date.now())) return syncAlarms();
+  return runSchedule(id);
+}
+
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name.startsWith(PREFIX)) void runSchedule(alarm.name.slice(PREFIX.length));
+  if (alarm.name.startsWith(PREFIX)) void onDue(alarm.name.slice(PREFIX.length));
 });
 onSchedulesChanged(() => void syncAlarms());
 chrome.runtime.onStartup.addListener(() => void syncAlarms());

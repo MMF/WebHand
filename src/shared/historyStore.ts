@@ -12,6 +12,9 @@ export interface Conversation {
   source: 'chat' | 'schedule';
   /** Scheduled task name, for source = schedule. */
   scheduleName?: string;
+  scheduleId?: string;
+  /** How the scheduled run went, with the first line of its answer. */
+  outcome?: { status?: 'ok' | 'error' | 'needs-you'; answer: string };
 }
 
 export const HISTORY_CHANGED = 'history/changed';
@@ -32,6 +35,8 @@ export async function saveConversation(c: Omit<Conversation, 'title' | 'createdA
   const prev = await dbGet<Conversation>('conversations', c.id);
   await dbPut<Conversation>('conversations', {
     ...c,
+    // A scheduled run that is opened or continued in the panel stays one of its schedule's runs.
+    ...(prev?.source === 'schedule' ? { source: prev.source, scheduleName: prev.scheduleName, scheduleId: prev.scheduleId, outcome: prev.outcome } : {}),
     messages: slim(c.messages),
     title: titleFor(c.messages),
     createdAt: prev?.createdAt ?? c.createdAt ?? Date.now(),
@@ -57,6 +62,44 @@ export function filterConversations(all: Conversation[], query: string): Convers
     const hay = `${c.title}\n${c.scheduleName ?? ''}\n${c.messages.map(messageText).join('\n')}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   });
+}
+
+export interface ScheduleRuns {
+  key: string;
+  name: string;
+  /** Newest first. */
+  runs: Conversation[];
+}
+
+/** History as it is listed: chats one by one, the runs of each schedule together where its newest one is. */
+export function groupRuns(list: readonly Conversation[]): (Conversation | ScheduleRuns)[] {
+  const out: (Conversation | ScheduleRuns)[] = [];
+  const groups = new Map<string, ScheduleRuns>();
+  for (const c of list) {
+    if (c.source !== 'schedule') {
+      out.push(c);
+      continue;
+    }
+    // Runs saved before schedules had ids in history carry it in their own id.
+    const key = c.scheduleId ?? /^sched-(.+)-\d+$/.exec(c.id)?.[1] ?? c.scheduleName ?? c.id;
+    const group = groups.get(key);
+    if (group) group.runs.push(c);
+    else {
+      const made = { key, name: c.scheduleName ?? c.title, runs: [c] };
+      groups.set(key, made);
+      out.push(made);
+    }
+  }
+  for (const g of groups.values()) g.runs.sort((a, b) => b.createdAt - a.createdAt);
+  return out;
+}
+
+/** One line for a run: what it answered. */
+export function runLine(c: Conversation): string {
+  if (c.outcome) return c.outcome.answer;
+  const last = c.messages.at(-1);
+  const final = last?.parts?.flatMap((p) => (p.kind === 'tool' && p.tool.final ? [p.tool.final] : [])).at(-1);
+  return last?.error?.message ?? ((final?.result || final?.summary || (last && messageText(last)) || '').trim().split('\n')[0] as string);
 }
 
 /** Markdown export: the conversation as you saw it (thinking left out). */

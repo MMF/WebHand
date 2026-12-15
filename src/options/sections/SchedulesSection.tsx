@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { describeRepeat, getSchedules, nextRun, onSchedulesChanged, saveSchedules, type Repeat, type Schedule } from '../../shared/schedules';
+import { describeRepeat, getSchedules, nextRun, onSchedulesChanged, saveSchedules, type NotifyWhen, type Repeat, type Schedule } from '../../shared/schedules';
 import { newId } from '../../ui/format';
 import { btn, input } from '../ui';
 
+/** Shown from Monday. */
+const ORDER = [1, 2, 3, 4, 5, 6, 0];
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /** datetime-local value for a timestamp, in local time. */
@@ -20,9 +22,13 @@ function Editor({ initial, onDone }: { initial: Schedule | null; onDone: () => v
   const save = async () => {
     if (!s.name.trim() || !s.prompt.trim()) return setError('Give it a name and a prompt.');
     if (s.url && !/^https?:\/\//.test(s.url)) return setError('The start page must be an http(s) URL.');
+    if (s.enabled && s.repeat !== 'once' && nextRun(s, Date.now()) === null) return setError('It would never run: no start time falls inside the active days and hours.');
     const list = await getSchedules();
-    const i = list.findIndex((x) => x.id === s.id);
-    await saveSchedules(i >= 0 ? list.map((x, j) => (j === i ? s : x)) : [...list, s]);
+    const old = list.find((x) => x.id === s.id);
+    // It may have run while this form was open. An answer to another prompt is nothing to compare with.
+    const { lastRun, lastStatus, lastAnswer, lastResult } = old ?? s;
+    const next: Schedule = { ...s, lastRun, lastStatus, lastAnswer, lastResult: old?.prompt === s.prompt ? lastResult : undefined };
+    await saveSchedules(old ? list.map((x) => (x.id === s.id ? next : x)) : [...list, next]);
     onDone();
   };
   return (
@@ -74,7 +80,60 @@ function Editor({ initial, onDone }: { initial: Schedule | null; onDone: () => v
           </label>
         )}
       </div>
-      <p className="text-xs text-zinc-500">Runs without you: anything that needs your approval (or a question) is skipped and reported. Results go to History with a notification.</p>
+      {(s.repeat === 'hourly' || s.repeat === 'daily') && (
+        <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
+          <div role="group" aria-label="Active days">
+            <span className="mb-1 block text-xs text-zinc-500">Active days</span>
+            <div className="flex gap-1">
+              {ORDER.map((d) => {
+                const days = s.days?.length ? s.days : ORDER;
+                const on = days.includes(d);
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    aria-label={WEEKDAYS[d]}
+                    aria-pressed={on}
+                    onClick={() => set({ days: on ? days.filter((x) => x !== d) : [...days, d] })}
+                    className={`h-8 w-9 rounded-md border text-xs ${on ? 'border-indigo-500 bg-indigo-50 font-medium text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300' : 'border-zinc-300 text-zinc-500 dark:border-zinc-700'}`}
+                  >
+                    {WEEKDAYS[d]?.slice(0, 3)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          {s.repeat === 'hourly' && (
+            <>
+              <label className="block">
+                <span className="mb-1 block text-xs text-zinc-500">Active from</span>
+                <input aria-label="Active from" type="time" className={input} value={s.from ?? ''} onChange={(e) => set({ from: e.target.value })} />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs text-zinc-500">until</span>
+                <input aria-label="Active until" type="time" className={input} value={s.to ?? ''} onChange={(e) => set({ to: e.target.value })} />
+              </label>
+            </>
+          )}
+        </div>
+      )}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <label className="block">
+          <span className="mb-1 block text-xs text-zinc-500">Notify me</span>
+          <select aria-label="Notify me" className={input} value={s.notify ?? 'always'} onChange={(e) => set({ notify: e.target.value as NotifyWhen })}>
+            <option value="always">After every run</option>
+            <option value="changed">If the result changed</option>
+            <option value="condition">If a condition is met</option>
+          </select>
+        </label>
+        {s.notify === 'condition' && (
+          <label className="block sm:col-span-2">
+            <span className="mb-1 block text-xs text-zinc-500">Condition (empty = it is in the prompt)</span>
+            <input aria-label="Condition" className={input} value={s.condition ?? ''} placeholder="The price is below $100" onChange={(e) => set({ condition: e.target.value })} />
+          </label>
+        )}
+      </div>
+      <p className="text-xs text-zinc-500">Runs without you: anything that needs your approval (or a question) is skipped and reported. Every run is in History. Each run also gets the previous answer to compare with.</p>
       {error && <p className="text-xs text-red-600">{error}</p>}
       <div className="flex gap-2">
         <button type="button" className={btn.primary} onClick={() => void save()}>
