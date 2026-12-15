@@ -110,6 +110,7 @@ export function ModelSection({ draft, models, onChange }: Props) {
         <span>Attach the current page (URL, title, outline) to every message</span>
       </label>
       <NumberField label="Max agent steps" value={draft.maxSteps} min={1} max={200} step={1} onChange={(maxSteps) => onChange({ maxSteps })} />
+      <NumberField label="Max agent tabs" hint="Tabs WebHand may have open at once. It asks you before going over." value={draft.maxAgentTabs} min={1} max={50} step={1} onChange={(maxAgentTabs) => onChange({ maxAgentTabs: Math.round(maxAgentTabs) })} />
       <NumberField label="Screenshot max width (px)" value={draft.screenshotMaxWidth} min={320} max={3840} step={64} onChange={(screenshotMaxWidth) => onChange({ screenshotMaxWidth })} />
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={draft.showCursor} onChange={(e) => onChange({ showCursor: e.target.checked })} />

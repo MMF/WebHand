@@ -23,7 +23,7 @@ import { acceptsImages } from '../agent/vision';
 export function App() {
   const { settings, models, info, error, loading, refresh, selectModel } = useModels();
   const chat = useChat();
-  const { messages, busy, send, stop, clear, answer, answerUser, interrupted, resume, dismissInterrupted } = chat;
+  const { messages, busy, send, stop, clear, answer, answerUser, interrupted, resume, dismissInterrupted, closeTabs, keepTabs } = chat;
   const shortcuts = useShortcuts();
   const recording = useRecordingState();
   const [showHistory, setShowHistory] = useState(false);
@@ -35,7 +35,7 @@ export function App() {
   const [images, setImages] = useState<string[]>([]);
   const [incoming, setIncoming] = useState<{ text: string; nonce: number } | null>(null);
   const [savedNote, setSavedNote] = useState<string | null>(null);
-  const handlers = useMemo(() => ({ onAnswer: answer, onUserAnswer: answerUser }), [answer, answerUser]);
+  const handlers = useMemo(() => ({ onAnswer: answer, onUserAnswer: answerUser, onCloseTabs: closeTabs, onKeepTabs: keepTabs }), [answer, answerUser, closeTabs, keepTabs]);
   const { tab, pinned, togglePin } = useTargetTab();
   const site = useSiteMode(tab?.url);
   const model = settings?.defaultModel ?? '';
@@ -169,7 +169,7 @@ export function App() {
           </div>
         )}
         {messages.map((m) => (
-          <MessageView key={m.id} m={m} handlers={handlers} />
+          <MessageView key={m.id} m={m} handlers={handlers} busy={busy} />
         ))}
       </div>
       <Composer

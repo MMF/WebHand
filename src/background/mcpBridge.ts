@@ -96,6 +96,7 @@ async function ensureSession(settings: Settings): Promise<NonNullable<typeof ses
     abort,
     tabs: new AgentTabSet(tab.id, {
       maxWidth: settings.screenshotMaxWidth,
+      task: { id: `mcp-${crypto.randomUUID()}`, title: 'MCP client' },
       driver: { outlineChars: settings.pageContextChars * 2, signal: abort.signal, cursor: { enabled: settings.showCursor, ms: CURSOR_MS[settings.cursorSpeed] } },
     }),
   };

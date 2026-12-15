@@ -18,6 +18,8 @@ export type PanelToWorker =
   | { type: 'user/answer'; questionId: string; answer: string }
   | { type: 'task/resume'; requestId: string }
   | { type: 'task/discard'; requestId: string }
+  /** Close the tabs this task opened (button on its result). */
+  | { type: 'tabs/close'; requestId: string }
   /** Workflow recording in a tab (the user's own actions). */
   | { type: 'record/start'; tabId: number }
   | { type: 'record/stop' }
@@ -30,6 +32,8 @@ export type WorkerToPanel =
   | { type: 'chat/tool'; requestId: string; tool: ToolCallView }
   | { type: 'chat/done'; requestId: string; stats: ChatStats }
   | { type: 'chat/error'; requestId: string; error: LPError }
+  /** Tabs the task opened that are open now. closed: how many a "Close them" click closed. */
+  | { type: 'task/tabs'; requestId: string; open: { title: string; url: string }[]; closed?: number }
   /** The kill switch fired (Alt+Shift+S). */
   | { type: 'killed' }
   /** A task was cut off by a worker restart and can be resumed. */

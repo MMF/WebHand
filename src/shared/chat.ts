@@ -107,6 +107,8 @@ export interface UIMessage {
   pending?: boolean;
   /** User message sent through a "/" shortcut: its name (content holds the expanded prompt). */
   shortcut?: string;
+  /** Tabs this task left open, and what the user chose to do with them. */
+  openedTabs?: { open: { title: string; url: string }[]; closed?: number; kept?: boolean };
   /** Page Q&A mode (no actions) for this message. */
   mode?: 'act' | 'ask';
 }

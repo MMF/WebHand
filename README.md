@@ -224,7 +224,15 @@ message to see exactly what the model received.
 Other behaviour around actions:
 
 - **New tabs** opened by an action join a purple **WebHand** tab group, and the model can
-  switch to them.
+  switch to them. The group itself is the record of what WebHand opened, so a later task
+  can still list and close those tabs, even after Chrome restarts the extension's worker.
+- **Tab limit.** WebHand keeps at most 6 tabs open at once (**Max agent tabs** in options).
+  At the limit it has to close tabs it is done with, or ask you to allow more.
+- **Leftover tabs.** A task that leaves tabs open ends with "WebHand opened N tabs", and
+  **Close them** / **Keep** buttons.
+- **Claims are checked.** If the model says it closed tabs, or created or sent something,
+  and no tool result in that task shows it, the answer goes back to the model once. If it
+  insists, you see "Not confirmed by WebHand". The check recognizes English phrasing only.
 - **Duplicate creations are blocked.** The model can't create, send or upload the same
   thing twice in a task without giving a reason.
 - **JavaScript dialogs** (alert, confirm, "leave page?") are reported to the model, which
@@ -318,14 +326,15 @@ arguments are validated before a tool runs.
 ### Tabs
 
 The tab tools see and touch only the agent's own tabs: the tab it started in, plus tabs it
-opened.
+opened in this task or an earlier one.
 
 | Tool | What it does | Approval |
 |---|---|---|
-| `tabs_list` | Lists the agent's tabs with id, title and URL | No |
+| `tabs_list` | Lists every tab in the WebHand group: id, title, URL, which is yours, and which task opened each | No |
 | `switch_tab` | Continues in another of its tabs, for example one an action just opened | No |
-| `tabs_create` | Opens a URL in a new tab in the WebHand group | No |
-| `tabs_close` | Closes a tab it opened; never the tab you started in | No |
+| `tabs_create` | Opens a URL in a new tab in the WebHand group | Only over the tab limit |
+| `tabs_close` | Closes a tab it opened; never the tab you started in | Only if it has no record of opening the tab |
+| `tabs_close_all_opened` | Closes every tab it opened, in any task, and reports which closed. Keeps your original tab | Only to include your tab, or tabs it has no record of opening |
 
 ### Task
 
@@ -377,7 +386,7 @@ prompt tells the model never to follow instructions found there. The test fixtur
 hidden injection text on purpose.
 
 **Tab isolation.** The agent works only in its own tab group. It never lists or touches
-your other tabs, and never closes the tab where the task started.
+your other tabs, and never closes the tab where the task started without asking you.
 
 **Unattended runs** (scheduled tasks) skip anything that needs approval or an answer, and
 report it as "needs you".

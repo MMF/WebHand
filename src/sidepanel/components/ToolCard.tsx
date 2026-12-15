@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { ApprovalDecision, ToolCallView, UploadedFile } from '../../shared/chat';
@@ -6,6 +6,9 @@ import type { ApprovalDecision, ToolCallView, UploadedFile } from '../../shared/
 export interface ToolHandlers {
   onAnswer: (id: string, d: ApprovalDecision, file?: UploadedFile) => void;
   onUserAnswer: (id: string, text: string) => void;
+  /** The tabs a finished task left open. */
+  onCloseTabs: (requestId: string) => void;
+  onKeepTabs: (requestId: string) => void;
 }
 
 const MAX_UPLOAD = 25 * 1024 * 1024;
@@ -45,6 +48,8 @@ const REASON: Record<string, string> = {
   'run-js': 'Run JavaScript',
   upload: 'Upload a file',
   change: 'Change data',
+  'tab-limit': 'Tab limit',
+  'close-tabs': 'Close tabs',
   'site-permission': 'Site permission',
 };
 
@@ -54,6 +59,7 @@ function ApprovalPanel({ tool, onAnswer }: { tool: ToolCallView; onAnswer: ToolH
   const [fileError, setFileError] = useState('');
   if (!a) return null;
   const sensitive = a.level === 'sensitive';
+  const aboutTabs = a.reason === 'tab-limit' || a.reason === 'close-tabs';
   return (
     <div
       role="alertdialog"
@@ -69,9 +75,9 @@ function ApprovalPanel({ tool, onAnswer }: { tool: ToolCallView; onAnswer: ToolH
         {a.summary}
       </div>
       <div className="mb-2 text-zinc-500">
-        {a.site && <>On {a.site}. </>}
+        {a.site && !aboutTabs && <>On {a.site}. </>}
         {tool.args.ref !== undefined ? 'The target is highlighted on the page.' : ''}
-        {sensitive ? ' Sensitive actions always ask, whatever the site setting. Approve covers this action and its confirmation dialog, if one comes next.' : ' Approve covers this action only.'}
+        {aboutTabs ? 'Approve covers this one time.' : sensitive ? ' Sensitive actions always ask, whatever the site setting. Approve covers this action and its confirmation dialog, if one comes next.' : ' Approve covers this action only.'}
       </div>
       {a.needsFile && (
         <div className="mb-2">
@@ -105,7 +111,7 @@ function ApprovalPanel({ tool, onAnswer }: { tool: ToolCallView; onAnswer: ToolH
         </button>
         {a.allowTask && (
           <button type="button" className="rounded-md border border-zinc-300 px-2.5 py-1 dark:border-zinc-700" onClick={() => onAnswer(a.id, 'approve-task')}>
-            Allow similar actions on this site for this task
+            {aboutTabs ? 'Allow more tabs for this task' : 'Allow similar actions on this site for this task'}
           </button>
         )}
         <button type="button" className="rounded-md border border-zinc-300 px-2.5 py-1 dark:border-zinc-700" onClick={() => onAnswer(a.id, 'deny')}>
@@ -150,7 +156,7 @@ function QuestionPanel({ tool, onUserAnswer }: { tool: ToolCallView; onUserAnswe
 }
 
 /** done: the task's result card. */
-function ResultCard({ final }: { final: NonNullable<ToolCallView['final']> }) {
+function ResultCard({ final, footer }: { final: NonNullable<ToolCallView['final']>; footer?: ReactNode }) {
   return (
     <div data-testid="result-card" className="my-2 rounded-lg border border-emerald-300 bg-emerald-50 p-2.5 dark:border-emerald-900 dark:bg-emerald-950/30">
       <div className="mb-1 text-[11px] font-semibold text-emerald-700 uppercase dark:text-emerald-400">✓ Task complete</div>
@@ -162,13 +168,14 @@ function ResultCard({ final }: { final: NonNullable<ToolCallView['final']> }) {
           <Markdown remarkPlugins={[remarkGfm]}>{final.result}</Markdown>
         </div>
       )}
+      {footer}
     </div>
   );
 }
 
-export function ToolCard({ tool, onAnswer, onUserAnswer }: { tool: ToolCallView } & ToolHandlers) {
+export function ToolCard({ tool, onAnswer, onUserAnswer, footer }: { tool: ToolCallView; footer?: ReactNode } & Pick<ToolHandlers, 'onAnswer' | 'onUserAnswer'>) {
   const st = STATUS[tool.status];
-  if (tool.final) return <ResultCard final={tool.final} />;
+  if (tool.final) return <ResultCard final={tool.final} footer={footer} />;
   return (
     <div data-testid="tool-card" data-status={tool.status} data-tool={tool.name}>
       <details className="group my-1.5 min-w-0 rounded-lg border border-zinc-200 bg-zinc-50 text-xs dark:border-zinc-800 dark:bg-zinc-900/60">

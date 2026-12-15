@@ -5,6 +5,7 @@ import { thinkLabel } from '../../providers/think';
 import type { PlanStep, UIMessage } from '../../shared/chat';
 import { ErrorCallout } from '../../ui/ErrorCallout';
 import { ContextChip } from './ContextChip';
+import { OpenedTabs } from './OpenedTabs';
 import { ToolCard, type ToolHandlers } from './ToolCard';
 
 /** The model's checklist (latest update_plan), kept at the top of its reply. */
@@ -42,7 +43,7 @@ function Stats({ m }: { m: UIMessage }) {
   );
 }
 
-export const MessageView = memo(function MessageView({ m, handlers }: { m: UIMessage; handlers: ToolHandlers }) {
+export const MessageView = memo(function MessageView({ m, handlers, busy }: { m: UIMessage; handlers: ToolHandlers; busy: boolean }) {
   if (m.role === 'user') {
     return (
       <div className="flex min-w-0 flex-col items-end">
@@ -67,6 +68,8 @@ export const MessageView = memo(function MessageView({ m, handlers }: { m: UIMes
   const parts = m.parts ?? [];
   const hasText = parts.some((p) => p.kind === 'text' && p.text.trim());
   const last = parts.at(-1);
+  const hasResult = parts.some((p) => p.kind === 'tool' && p.tool.final);
+  const openedTabs = m.openedTabs && <OpenedTabs tabs={m.openedTabs} busy={busy} onClose={() => handlers.onCloseTabs(m.id)} onKeep={() => handlers.onKeepTabs(m.id)} />;
   const plan = parts.flatMap((p) => (p.kind === 'tool' && p.tool.plan ? [p.tool.plan] : [])).at(-1);
   return (
     <div className="min-w-0" data-testid="assistant-message">
@@ -83,7 +86,7 @@ export const MessageView = memo(function MessageView({ m, handlers }: { m: UIMes
         }
         if (p.kind === 'tool') {
           if (p.tool.name === 'update_plan' && p.tool.status === 'done') return null; // shown as the checklist
-          return <ToolCard key={p.tool.id} tool={p.tool} {...handlers} />;
+          return <ToolCard key={p.tool.id} tool={p.tool} onAnswer={handlers.onAnswer} onUserAnswer={handlers.onUserAnswer} footer={openedTabs} />;
         }
         return (
           <div key={i} className="md min-w-0 [overflow-wrap:anywhere]">
@@ -98,7 +101,8 @@ export const MessageView = memo(function MessageView({ m, handlers }: { m: UIMes
           <ErrorCallout error={m.error} />
         </div>
       )}
-      {!m.pending && !m.error && (hasText || parts.some((p) => p.kind === 'tool' && p.tool.final)) && <Stats m={m} />}
+      {!hasResult && openedTabs}
+      {!m.pending && !m.error && (hasText || hasResult) && <Stats m={m} />}
     </div>
   );
 });

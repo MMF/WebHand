@@ -1,4 +1,5 @@
 import type { ChatMessage } from '../providers/types';
+import type { Evidence } from './claimGuard';
 import type { TurnInput } from './loop';
 
 /**
@@ -12,8 +13,8 @@ export interface TaskState {
   messages: ChatMessage[];
   step: number;
   tabId: number | null;
-  /** All of the agent's tabs (start tab + tabs its actions opened). */
-  agentTabs?: number[];
+  /** What tool results have proved so far (claimGuard). */
+  evidence?: Evidence;
   /** Ids of tool results that carry a full page outline (for compaction). */
   pageStateIds: string[];
   /** Compact one-line versions of tool results, by tool-call id. */

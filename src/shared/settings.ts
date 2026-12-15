@@ -28,6 +28,8 @@ export interface Settings {
   numCtx: number;
   /** Agent loop step limit (phase 3). */
   maxSteps: number;
+  /** Tabs the agent may have open at once; going over it asks the user. */
+  maxAgentTabs: number;
   /** Screenshots are downscaled to this width before being sent to the model. */
   screenshotMaxWidth: number;
   /** Preferred `think` level for new chats; resolved against each model's supported values. */
@@ -65,6 +67,7 @@ export const DEFAULT_SETTINGS: Settings = {
   temperature: 0.2,
   numCtx: 16384,
   maxSteps: 30,
+  maxAgentTabs: 6,
   screenshotMaxWidth: 1280,
   thinkLevel: 'low',
   autoPageContext: true,

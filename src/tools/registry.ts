@@ -6,6 +6,7 @@ import drag from './drag';
 import handleDialog from './handleDialog';
 import switchTab from './switchTab';
 import tabsClose from './tabsClose';
+import tabsCloseAllOpened from './tabsCloseAllOpened';
 import tabsCreate from './tabsCreate';
 import tabsList from './tabsList';
 import updatePlan from './updatePlan';
@@ -47,7 +48,7 @@ export const ACTION_TOOLS: readonly Tool[] = [click, typeText, keyPress, formInp
 /** Tools that exist only when the user turned them on in options. */
 export const OPT_IN_TOOLS: ReadonlySet<string> = new Set(['run_js']);
 /** Moving between the agent's own tabs. */
-export const TAB_TOOLS: readonly Tool[] = [tabsList, switchTab, tabsCreate, tabsClose];
+export const TAB_TOOLS: readonly Tool[] = [tabsList, switchTab, tabsCreate, tabsClose, tabsCloseAllOpened];
 /** Talking to the user and finishing. */
 export const TASK_TOOLS: readonly Tool[] = [askUser, updatePlan, notes, recordGif, done];
 

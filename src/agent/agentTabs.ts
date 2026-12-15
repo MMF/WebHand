@@ -3,33 +3,69 @@ import { createActionDriver, type ActionDriver, type DriverOptions, type OpenedT
 import { markAgentTab } from '../background/agentMarker';
 import { createPageDriver } from '../background/page';
 import { WebHandError } from '../shared/errors';
-import type { AgentTab, AgentTabs, PageDriver } from '../tools/types';
+import type { AgentTab, AgentTabs, ClosedTabs, PageDriver } from '../tools/types';
+import { closeTabs, getRecord, GROUP_TITLE, liveTasks, markGrouped, ownedTabs, recordTab, webhandGroups, type OwnedTab } from './tabRegistry';
 
 export interface TabDrivers {
   page: PageDriver;
   act: ActionDriver;
 }
 
+export interface AgentTabOptions {
+  maxWidth: number;
+  driver: Omit<DriverOptions, 'onNewTab'>;
+  /** Who is asking: recorded on every tab it opens. */
+  task: { id: string; title: string };
+  /** Unattended run: its own group, and no access to tabs of other tasks or the user's. */
+  isolated?: boolean;
+}
+
 /**
- * The tabs the agent may work in: the tab it started on, tabs its actions opened (window.open,
- * "Open in Word"…) and tabs it opened itself. New ones join a "WebHand" tab group so you
- * can see what it opened. Tools can only ever reach these tabs.
+ * One task's view of WebHand's tabs: the tab it started on and everything in the WebHand tab
+ * group (tabs it opened, tabs its actions opened, and those of earlier tasks). Holds no list
+ * of its own: tabRegistry asks Chrome each time. Tools can only ever reach these tabs.
  */
 export class AgentTabSet implements AgentTabs {
-  readonly ids: number[] = [];
   current: number;
+  /** Tabs this task's actions and calls have opened so far. */
+  opened = 0;
   private readonly drivers = new Map<number, TabDrivers>();
-  private groupId: number | undefined;
+  private ready: Promise<void> | undefined;
+  /** The user's tab behind this task. */
+  private origin: number;
+  private grouped = false;
+  /** isolated: the group this task made. */
+  private ownGroup: number | undefined;
   /** Tabs currently showing the badge + glow. */
   private readonly marked = new Set<number>();
 
   constructor(
-    start: number,
-    private readonly opts: { maxWidth: number; driver: Omit<DriverOptions, 'onNewTab'>; onChange?: () => void },
-    known: number[] = [],
+    private readonly start: number,
+    private readonly opts: AgentTabOptions,
   ) {
     this.current = start;
-    for (const id of [start, ...known]) if (!this.ids.includes(id)) this.ids.push(id);
+    this.origin = start;
+    liveTasks.add(opts.task.id);
+  }
+
+  /** Record the starting tab as the user's, unless WebHand itself opened it in an earlier task. */
+  private init(): Promise<void> {
+    return (this.ready ??= (async () => {
+      const rec = await getRecord(this.start);
+      const mine = rec?.role === 'opened' && (await ownedTabs()).some((t) => t.id === this.start);
+      if (mine) this.origin = rec.origin ?? this.start;
+      else if (rec?.role !== 'original') await recordTab(this.start, { role: 'original', taskId: this.opts.task.id, task: this.opts.task.title, grouped: false });
+    })());
+  }
+
+  private async scope(): Promise<OwnedTab[]> {
+    await this.init();
+    const tabs = await ownedTabs([this.start]);
+    return this.opts.isolated ? tabs.filter((t) => t.id === this.start || t.record?.taskId === this.opts.task.id) : tabs;
+  }
+
+  private view(t: OwnedTab): AgentTab {
+    return { id: t.id, title: t.title, url: t.url, current: t.id === this.current, owner: t.role, thisTask: t.record?.taskId === this.opts.task.id, ...(t.record ? { task: t.record.task } : {}) };
   }
 
   drv(id = this.current): TabDrivers {
@@ -44,41 +80,39 @@ export class AgentTabSet implements AgentTabs {
     return d;
   }
 
-  /** A tab one of our actions opened: it becomes one of the agent's tabs. */
-  async adopt(t: OpenedTab): Promise<void> {
-    if (!this.ids.includes(t.id)) this.ids.push(t.id);
-    await this.group([t.id]);
-    this.opts.onChange?.();
+  /** A tab this task opened, directly or through an action: record it, then group it. */
+  async adopt(t: Pick<OpenedTab, 'id'>): Promise<void> {
+    await this.init();
+    this.opened++;
+    await recordTab(t.id, { role: 'opened', taskId: this.opts.task.id, task: this.opts.task.title, grouped: false, origin: this.origin });
+    await this.group(t.id);
   }
 
-  private async group(newIds: [number, ...number[]]): Promise<void> {
+  private async group(id: number): Promise<void> {
     // A tab that window.open() just created can refuse grouping for a moment: retry briefly.
     for (let attempt = 0; attempt < 4; attempt++) {
-      if (await this.tryGroup(newIds, attempt === 3)) return;
+      if (await this.tryGroup(id, attempt === 3)) return;
       await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
     }
   }
 
-  private async tryGroup(newIds: [number, ...number[]], last: boolean): Promise<boolean> {
+  private async tryGroup(id: number, last: boolean): Promise<boolean> {
     try {
-      if (this.groupId === undefined) {
-        const start = await chrome.tabs.get(this.ids[0] ?? this.current);
-        if (start.groupId !== undefined && start.groupId !== -1) {
-          // Already in one of the user's groups: join it rather than regrouping their tab.
-          this.groupId = start.groupId;
-          await chrome.tabs.group({ groupId: this.groupId, tabIds: newIds });
-          return true;
-        }
-        // windowId matters: the default is the last-focused window, which may be a popup.
-        const ids = [...new Set([start.id ?? this.current, ...newIds])] as [number, ...number[]];
-        this.groupId = await chrome.tabs.group({ tabIds: ids, createProperties: { windowId: start.windowId } });
-        await chrome.tabGroups?.update(this.groupId, { title: 'WebHand', color: 'purple' }).catch(() => {});
-      } else {
-        await chrome.tabs.group({ groupId: this.groupId, tabIds: newIds });
-      }
+      const tab = await chrome.tabs.get(id);
+      const groups = await webhandGroups();
+      const existing = groups.find((g) => (this.opts.isolated ? g.id === this.ownGroup : g.windowId === tab.windowId));
+      // The user's starting tab joins too, unless it is in a group of their own.
+      const start = await chrome.tabs.get(this.origin).catch(() => null);
+      const ids: [number, ...number[]] = start?.id !== undefined && start.id !== id && start.windowId === tab.windowId && start.groupId === -1 ? [start.id, id] : [id];
+      // windowId matters: the default is the last-focused window, which may be a popup.
+      const groupId = await chrome.tabs.group(existing ? { groupId: existing.id, tabIds: ids } : { tabIds: ids, createProperties: { windowId: tab.windowId } });
+      if (!existing) await chrome.tabGroups.update(groupId, { title: GROUP_TITLE, color: 'purple' }).catch(() => {});
+      this.ownGroup = groupId;
+      this.grouped = true;
+      await markGrouped(groupId, ids);
       return true;
     } catch (err) {
-      // Popups and other non-normal windows can't be grouped; the tab is still tracked.
+      // Popups and other non-normal windows can't be grouped; the tab is still recorded.
       if (last) console.warn('[WebHand] could not group tabs:', err instanceof Error ? err.message : err);
       return false;
     }
@@ -89,7 +123,10 @@ export class AgentTabSet implements AgentTabs {
     if (this.marked.has(id)) return;
     this.marked.add(id);
     await markAgentTab(id, true);
-    if (this.groupId === undefined) await this.group([id]);
+    if (this.grouped) return;
+    await this.init();
+    const t = await chrome.tabs.get(id).catch(() => null);
+    if (t?.groupId === -1) await this.group(id);
   }
 
   async waitForLoad(tabId: number): Promise<void> {
@@ -102,21 +139,14 @@ export class AgentTabSet implements AgentTabs {
   }
 
   async list(): Promise<AgentTab[]> {
-    const out: AgentTab[] = [];
-    for (const id of this.ids) {
-      const t = await chrome.tabs.get(id).catch(() => null);
-      if (t) out.push({ id, title: t.title ?? '', url: t.url ?? t.pendingUrl ?? '', current: id === this.current });
-    }
-    return out;
+    return (await this.scope()).map((t) => this.view(t));
   }
 
   async switchTo(tabId: number): Promise<PageDriver> {
-    if (!this.ids.includes(tabId)) {
-      const mine = (await this.list()).map((t) => `${t.id} ("${t.title}")`).join(', ');
-      throw new WebHandError({ code: 'NO_TAB', message: `Tab ${tabId} is not one of your tabs. Your tabs: ${mine}.` });
+    const tabs = await this.list();
+    if (!tabs.some((t) => t.id === tabId)) {
+      throw new WebHandError({ code: 'NO_TAB', message: `Tab ${tabId} is not one of your tabs. Your tabs: ${tabs.map((t) => `${t.id} ("${t.title}")`).join(', ')}.` });
     }
-    const t = await chrome.tabs.get(tabId).catch(() => null);
-    if (!t) throw new WebHandError({ code: 'NO_TAB', message: `Tab ${tabId} has been closed.` });
     const wasMarked = this.marked.has(this.current);
     if (wasMarked) {
       this.marked.delete(this.current);
@@ -125,7 +155,6 @@ export class AgentTabSet implements AgentTabs {
     this.current = tabId;
     await chrome.tabs.update(tabId, { active: true }).catch(() => {});
     if (wasMarked) await this.mark(tabId);
-    this.opts.onChange?.();
     return this.drv(tabId).page;
   }
 
@@ -133,25 +162,53 @@ export class AgentTabSet implements AgentTabs {
     const from = await chrome.tabs.get(this.current).catch(() => null);
     const t = await chrome.tabs.create({ url, active, ...(from ? { windowId: from.windowId, index: from.index + 1, openerTabId: from.id } : {}) });
     if (t.id === undefined) throw new WebHandError({ code: 'NO_TAB', message: 'Chrome did not open the tab.' });
-    this.ids.push(t.id);
-    await this.group([t.id]);
-    this.opts.onChange?.();
-    return { id: t.id, title: t.title ?? '', url: t.pendingUrl ?? url, current: false };
+    await this.adopt({ id: t.id });
+    return { id: t.id, title: t.title ?? '', url: t.pendingUrl ?? url, current: false, owner: 'opened', thisTask: true, task: this.opts.task.title };
   }
 
   async close(tabId: number): Promise<void> {
-    if (!this.ids.includes(tabId)) throw new WebHandError({ code: 'NO_TAB', message: `Tab ${tabId} is not one of your tabs, so it can't be closed.` });
-    if (tabId === this.ids[0]) throw new WebHandError({ code: 'NO_TAB', message: "That is the user's own tab, where the task started; it stays open." });
-    await this.drivers.get(tabId)?.act.dispose().catch(() => {});
-    this.drivers.delete(tabId);
-    this.marked.delete(tabId);
-    await chrome.tabs.remove(tabId);
-    this.ids.splice(this.ids.indexOf(tabId), 1);
-    if (this.current === tabId) this.current = this.ids[this.ids.length - 1] ?? this.ids[0] ?? tabId;
-    this.opts.onChange?.();
+    const t = (await this.scope()).find((x) => x.id === tabId);
+    if (!t) throw new WebHandError({ code: 'NO_TAB', message: `Tab ${tabId} is not one of your tabs, so it can't be closed.` });
+    if (t.role === 'original') throw new WebHandError({ code: 'NO_TAB', message: "That is the user's own tab, where the task started; it stays open." });
+    if (this.inUse(t)) throw new WebHandError({ code: 'NO_TAB', message: 'Another running task is using that tab; it stays open.' });
+    const { stillOpen } = await this.closeNow([t]);
+    if (stillOpen.length) throw new WebHandError({ code: 'UNKNOWN', message: `Tab ${tabId} is STILL OPEN: Chrome did not close it. The page may be asking the user to confirm leaving.` });
   }
 
-  /** End of task: glow and cursor off, debugger detached everywhere. */
+  async closeAll({ keepOriginal, includeUnrecorded }: { keepOriginal: boolean; includeUnrecorded: boolean }): Promise<ClosedTabs> {
+    const tabs = await this.scope();
+    const wanted = tabs.filter((t) => !this.inUse(t) && (t.role === 'opened' || (t.role === 'unknown' && includeUnrecorded) || (t.role === 'original' && !keepOriginal)));
+    const { closed, stillOpen } = await this.closeNow(wanted);
+    const pick = (ids: number[]) => tabs.filter((t) => ids.includes(t.id)).map((t) => this.view(t));
+    return { closed: pick(closed), failed: pick(stillOpen), kept: tabs.filter((t) => !wanted.includes(t)).map((t) => this.view(t)) };
+  }
+
+  private inUse(t: OwnedTab): boolean {
+    return t.role === 'opened' && t.record !== undefined && t.record.taskId !== this.opts.task.id && liveTasks.has(t.record.taskId);
+  }
+
+  private async closeNow(tabs: OwnedTab[]): Promise<{ closed: number[]; stillOpen: number[] }> {
+    const wasActive = (await chrome.tabs.get(this.current).catch(() => null))?.active === true;
+    for (const t of tabs) {
+      await this.drivers.get(t.id)?.act.dispose().catch(() => {});
+      this.drivers.delete(t.id);
+      this.marked.delete(t.id);
+    }
+    const res = await closeTabs(tabs.map((t) => t.id));
+    const gone = tabs.find((t) => t.id === this.current && res.closed.includes(t.id));
+    if (gone) {
+      // Back to the user's tab the closed one came from, else any tab that is left.
+      const left = await this.scope();
+      const next = left.find((t) => t.id === gone.record?.origin) ?? left.find((t) => t.role === 'original') ?? left[0];
+      if (next) {
+        this.current = next.id;
+        if (wasActive) await chrome.tabs.update(next.id, { active: true }).catch(() => {});
+      }
+    }
+    return res;
+  }
+
+  /** End of task: glow and cursor off, debugger detached everywhere. The tabs stay open. */
   async dispose(): Promise<void> {
     for (const [id, d] of this.drivers) {
       await d.act.hideCursor().catch(() => {});
@@ -167,5 +224,6 @@ export class AgentTabSet implements AgentTabs {
       await d.act.dispose().catch(() => {});
     }
     this.marked.clear();
+    liveTasks.delete(this.opts.task.id);
   }
 }

@@ -40,6 +40,8 @@ export function applyWorkerEvent(ms: UIMessage[], msg: WorkerToPanel): UIMessage
       return patch(msg.requestId, (m) => ({ ...m, stats: msg.stats, pending: false }));
     case 'chat/error':
       return patch(msg.requestId, (m) => ({ ...m, error: msg.error, pending: false }));
+    case 'task/tabs':
+      return patch(msg.requestId, (m) => ({ ...m, openedTabs: { open: msg.open, ...(msg.closed !== undefined ? { closed: msg.closed } : {}) } }));
     default:
       return ms;
   }

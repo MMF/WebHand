@@ -2,6 +2,7 @@ import { createProvider } from '../providers';
 import type { ThinkValue } from '../providers/think';
 import type { ChatMessage, ChatStats, ModelInfo, Provider, ProviderRaw, ToolCall } from '../providers/types';
 import { AgentTabSet } from './agentTabs';
+import { addEvidence, noEvidence, unprovenClaim, type Evidence } from './claimGuard';
 import { CreationGuard } from './creationGuard';
 import { GifRecorder } from '../background/gifRecorder';
 import { acceptsImages, createLooker, type Looker } from './vision';
@@ -26,6 +27,7 @@ import { fallbackInstructions, parseToolCalls } from './fallbackParser';
 import { LoopDetector } from './loopDetector';
 import { composeUserMessage } from './pageContext';
 import { buildSystemPrompt } from './prompt';
+import { tabsOpenedBy } from './tabRegistry';
 import { taskStore, type TaskState } from './taskStore';
 
 export interface TurnInput {
@@ -158,7 +160,7 @@ interface Env {
   numCtx: number;
 }
 
-async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSignal, knownTabs: number[] = []): Promise<Env> {
+async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSignal): Promise<Env> {
   const settings = await getSettings();
   const provider = createProvider(settings.provider);
   const info = await modelInfo(provider, input.model);
@@ -189,11 +191,12 @@ async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSi
     fallback: Boolean(info.capabilities && !info.capabilities.includes('tools')),
     tabs:
       tabId !== null
-        ? new AgentTabSet(
-            tabId,
-            { maxWidth: settings.screenshotMaxWidth, driver: { outlineChars, signal, cursor: { enabled: settings.showCursor, ms: CURSOR_MS[settings.cursorSpeed] } } },
-            knownTabs,
-          )
+        ? new AgentTabSet(tabId, {
+            maxWidth: settings.screenshotMaxWidth,
+            driver: { outlineChars, signal, cursor: { enabled: settings.showCursor, ms: CURSOR_MS[settings.cursorSpeed] } },
+            task: { id: input.requestId, title: input.userText.replace(/\s+/g, ' ').slice(0, 80) },
+            isolated: input.unattended === true,
+          })
         : null,
     limits,
     numCtx: requestNumCtx(limits),
@@ -201,7 +204,7 @@ async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSi
 }
 
 function systemPrompt(env: Env): string {
-  const base = buildSystemPrompt({ tools: env.tools, vision: env.vision, describedImages: env.look !== null, canAct: env.tabs !== null && env.tools !== QA_TOOLS });
+  const base = buildSystemPrompt({ tools: env.tools, vision: env.vision, describedImages: env.look !== null, canAct: env.tabs !== null && env.tools !== QA_TOOLS, maxTabs: env.settings.maxAgentTabs });
   return env.fallback ? `${base}\n\n${fallbackInstructions(env.tools.map((t) => ({ name: t.name, description: t.description, schema: t.schema })))}` : base;
 }
 
@@ -261,7 +264,6 @@ export async function runTurn(input: TurnInput, signal: AbortSignal, send: Send)
     ],
     step: 0,
     tabId: env.tabs?.current ?? null,
-    agentTabs: env.tabs?.ids ?? [],
     pageStateIds: [],
     summaries: [],
     status: 'running',
@@ -276,7 +278,7 @@ export async function resumeTask(state: TaskState, signal: AbortSignal, send: Se
     const t = await chrome.tabs.get(state.tabId).catch(() => null);
     if (!t) throw new WebHandError({ code: 'NO_TAB', message: 'The tab this task was working in has been closed, so it cannot resume.' });
   }
-  const env = await createEnv(state.input, state.tabId, signal, state.agentTabs ?? []);
+  const env = await createEnv(state.input, state.tabId, signal);
   state.messages[0] = { role: 'system', content: systemPrompt(env) };
   state.messages.push({
     role: 'user',
@@ -313,6 +315,17 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
   const creations = new CreationGuard();
   const notes: string[] = state.notes ?? [];
   const gif = new GifRecorder();
+  const evidence: Evidence = state.evidence ?? noEvidence();
+  /** A claim no tool result backs up is sent back once, then shown with a warning. */
+  let claimReturned = false;
+  const unproven = async (text: string, report: boolean): Promise<string | null> => {
+    const owned = env.tabs ? await env.tabs.list() : [];
+    const titles = (owner: 'opened' | 'unknown') => owned.filter((t) => t.owner === owner).map((t) => t.title || t.url);
+    return unprovenClaim(text, evidence, { opened: titles('opened'), unknown: titles('unknown') }, { report });
+  };
+  const unconfirmed = (problem: string) => `⚠️ **Not confirmed by WebHand:** ${problem}.`;
+  const claimFeedback = (problem: string) =>
+    `Your answer was not accepted: ${problem}. Never report success you did not observe. Investigate and do it with your tools now (tabs_list shows which tabs are open, tabs_close_all_opened closes the ones you opened), or tell the user plainly what was not done.`;
 
   const persist = () =>
     taskStore.save({
@@ -321,10 +334,10 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
       messages,
       step: state.step,
       tabId: env.tabs?.current ?? null,
-      agentTabs: env.tabs?.ids ?? [],
       pageStateIds: state.pageStateIds,
       summaries: [...summaries],
       notes,
+      evidence,
     });
 
   try {
@@ -400,15 +413,27 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
           messages.push({ role: 'assistant', content, ...(raw ? { raw } : {}) });
           messages.push({ role: 'user', content: `Your tool call could not be used: ${parsed.error}\nReply again with exactly one \`\`\`json block like {"tool": "click", "args": {"ref": 12}}, or answer without a JSON block if you are done.` });
           continue;
-        } else if (acted && !nudged) {
-          // Tasks end with done (it shows the verified result); nudge once, then accept text.
-          nudged = true;
-          if (env.fallback) send({ type: 'chat/delta', requestId, content: parsed.text || content });
-          messages.push({ role: 'assistant', content, ...(raw ? { raw } : {}) });
-          messages.push({ role: 'user', content: 'If the task is complete, call done with a summary of the verified outcome. If you need something from the user, call ask_user. Otherwise continue with the next action.' });
-          continue;
-        } else {
-          if (env.fallback) send({ type: 'chat/delta', requestId, content: parsed.text || content });
+        }
+        if (!calls.length) {
+          const said = parsed.text || content;
+          const problem = await unproven(said, false);
+          if (problem && !claimReturned) {
+            claimReturned = true;
+            // Streamed text is already on screen: say at once that it isn't confirmed.
+            if (!env.fallback) send({ type: 'chat/delta', requestId, content: `\n\n*Not confirmed: ${problem}. Checking…*\n\n` });
+            messages.push({ role: 'assistant', content, ...(raw ? { raw } : {}) });
+            messages.push({ role: 'user', content: claimFeedback(problem) });
+            continue;
+          }
+          if (env.fallback) send({ type: 'chat/delta', requestId, content: said });
+          if (acted && !nudged) {
+            // Tasks end with done (it shows the verified result); nudge once, then accept text.
+            nudged = true;
+            messages.push({ role: 'assistant', content, ...(raw ? { raw } : {}) });
+            messages.push({ role: 'user', content: 'If the task is complete, call done with a summary of the verified outcome. If you need something from the user, call ask_user. Otherwise continue with the next action.' });
+            continue;
+          }
+          if (problem) send({ type: 'chat/delta', requestId, content: `\n\n${unconfirmed(problem)}` });
           await finish();
           return;
         }
@@ -470,6 +495,9 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     throw err;
   } finally {
     await env.tabs?.dispose();
+    // However the task ended, offer to close what it left open.
+    const left = env.tabs ? await tabsOpenedBy(requestId).catch(() => []) : [];
+    if (left.length) send({ type: 'task/tabs', requestId, open: left.map(({ title, url }) => ({ title, url })) });
   }
 
   async function finish(): Promise<void> {
@@ -513,6 +541,14 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     const tabs = env.tabs;
     if (!tabs) return fail({ code: 'NO_TAB', message: 'There is no tab to work with.' });
     const { page, act } = tabs.drv();
+    if (tool.name === 'done') {
+      const problem = await unproven(String(args.value.summary), true);
+      if (problem && !claimReturned) {
+        claimReturned = true;
+        return fail({ code: 'UNKNOWN', message: claimFeedback(problem) }, 'error', 'Not accepted: no tool result backs this up');
+      }
+      if (problem) args.value.summary = `${String(args.value.summary)}\n\n${unconfirmed(problem)}`;
+    }
 
     const ctx: ToolContext = {
       tabId: tabs.current,
@@ -601,11 +637,13 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     if (isAction && grant) grant.remaining--;
     if (grant && grant.remaining < 0) grant = null;
     if (req) {
-      const similarKey = `${tool.name}|${req.reason}|${site}`;
+      const similarKey = req.reason === 'tab-limit' ? req.reason : `${tool.name}|${req.reason}|${site}`;
       const covered = grant !== null && grant.site === site && req.dialog !== undefined && (req.level === 'change' || req.reason === grant.category);
-      const allowed = req.level === 'change' && allowSimilar.has(similarKey);
-      const needed = !covered && (req.level === 'sensitive' || (mode === 'ask' && !allowed));
+      const taskScope = req.level === 'change' || req.allowTask === true;
+      const allowed = taskScope && allowSimilar.has(similarKey);
+      const needed = !covered && !allowed && (req.level === 'sensitive' || mode === 'ask');
       if (covered) note = `Covered by your approval of: ${grant?.summary}`;
+      else if (allowed && req.reason === 'tab-limit') note = 'Over the tab limit: you allowed more tabs for this task';
       else if (allowed && mode === 'ask') note = `Allowed: you allowed similar actions on ${site} for this task`;
       if (needed && input.unattended) {
         const error: LPError = {
@@ -622,7 +660,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
           level: req.level,
           summary: req.summary,
           site,
-          allowTask: req.level === 'change',
+          allowTask: taskScope,
           ...(req.needsFile ? { needsFile: req.needsFile } : {}),
         };
         send({ type: 'chat/tool', requestId, tool: { ...view, status: 'awaiting-approval', approval } });
@@ -637,9 +675,10 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
           return { ok: false, error };
         }
         // Default scope: this one action. The wider scope is the explicit second button.
-        if (decision === 'approve-task' && req.level === 'change') allowSimilar.add(similarKey);
-        if (req.level === 'sensitive') grant = { category: req.reason, site, summary: req.summary, remaining: 1 };
-        note = decision === 'approve-task' && req.level === 'change' ? `Approved; similar actions on ${site} allowed for this task` : 'Approved by you (this action only)';
+        if (decision === 'approve-task' && taskScope) allowSimilar.add(similarKey);
+        // Tab approvals have no confirmation dialog on the page to cover.
+        if (req.level === 'sensitive' && req.reason !== 'tab-limit' && req.reason !== 'close-tabs') grant = { category: req.reason, site, summary: req.summary, remaining: 1 };
+        note = decision === 'approve-task' && taskScope ? (req.reason === 'tab-limit' ? 'Approved; more tabs allowed for this task' : `Approved; similar actions on ${site} allowed for this task`) : 'Approved by you (this action only)';
         send({ type: 'chat/tool', requestId, tool: { ...view, note } });
       }
     }
@@ -650,7 +689,14 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     if (gif.active && isAction) await gif.frame(tabs.current, `Step ${stepNo}: ${call.name} ${briefArgs(call.arguments)}`, 700);
     try {
       if (signal.aborted) throw stoppedError();
+      const openedBefore = tabs.opened;
       result = await tool.execute(args.value, ctx);
+      if (result.ok) addEvidence(evidence, tool.name, result);
+      // Pages can open tabs on a click, so the limit can't stop those: tell the model.
+      if (result.ok && isAction && tabs.opened > openedBefore) {
+        const n = (await tabs.list()).filter((t) => t.owner === 'opened').length;
+        if (n > settings.maxAgentTabs) result.content = `You now have ${n} tabs open (limit ${settings.maxAgentTabs}): close the ones you are done with.\n${result.content}`;
+      }
       if (gif.active && isAction) await gif.frame(tabs.current, `Step ${stepNo}: ${result.ok ? (result.summary ?? 'done') : `failed: ${result.error.message}`}`, 1200);
     } catch (err) {
       const e = toLPError(err);

@@ -80,6 +80,7 @@ export function useChat() {
         case 'chat/delta':
         case 'chat/context':
         case 'chat/tool':
+        case 'task/tabs':
           setMessages((ms) => applyWorkerEvent(ms, msg));
           break;
         case 'chat/done':
@@ -222,6 +223,10 @@ export function useChat() {
   );
   const answerUser = useCallback((questionId: string, text: string) => post({ type: 'user/answer', questionId, answer: text }), [post]);
 
+  /** Close the tabs a finished task left open; the worker answers with what really closed. */
+  const closeTabs = useCallback((requestId: string) => post({ type: 'tabs/close', requestId }), [post]);
+  const keepTabs = useCallback((requestId: string) => patch(requestId, (m) => (m.openedTabs ? { ...m, openedTabs: { ...m.openedTabs, kept: true } } : m)), [patch]);
+
   /** Resume a task cut off by a worker restart, continuing in the same reply. */
   const resume = useCallback(() => {
     const t = interrupted;
@@ -288,6 +293,8 @@ export function useChat() {
     loaded,
     answer,
     answerUser,
+    closeTabs,
+    keepTabs,
     interrupted,
     resume,
     dismissInterrupted,

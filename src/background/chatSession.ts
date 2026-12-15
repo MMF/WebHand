@@ -1,5 +1,6 @@
 import { startRecording, stopRecording } from './recorder';
 import { resumeTask, runTurn } from '../agent/loop';
+import { closeTabs, tabsOpenedBy } from '../agent/tabRegistry';
 import { taskStore } from '../agent/taskStore';
 import { toLPError } from '../shared/errors';
 import type { PanelToWorker, WorkerToPanel } from '../shared/messages';
@@ -85,6 +86,13 @@ export function handleChatPort(port: chrome.runtime.Port): void {
         return;
       case 'task/discard':
         void taskStore.clear(msg.requestId);
+        return;
+      case 'tabs/close':
+        void (async () => {
+          const { closed } = await closeTabs((await tabsOpenedBy(msg.requestId)).map((t) => t.id));
+          const open = (await tabsOpenedBy(msg.requestId)).map(({ title, url }) => ({ title, url }));
+          send({ type: 'task/tabs', requestId: msg.requestId, open, closed: closed.length });
+        })().catch((err: unknown) => console.warn('[WebHand] could not close tabs:', err));
         return;
       case 'record/start':
         startRecording(msg.tabId).catch((err: unknown) => send({ type: 'record/error', message: toLPError(err).message }));

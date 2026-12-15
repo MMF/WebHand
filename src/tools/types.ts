@@ -21,6 +21,8 @@ export type ApprovalReason =
   | 'download'
   | 'run-js'
   | 'upload'
+  | 'tab-limit' // opening more tabs than the limit in settings
+  | 'close-tabs' // closing tabs that may be the user's
   | 'password'; // never auto-filled: the user types it themselves
 
 export interface ApprovalRequest {
@@ -38,6 +40,8 @@ export interface ApprovalRequest {
   dialog?: string;
   /** upload_file: the user must pick the file in the panel. */
   needsFile?: { hint: string };
+  /** sensitive, but the user may allow it for the rest of the task (tab limit). */
+  allowTask?: boolean;
 }
 
 export interface ToolImage {
@@ -69,6 +73,8 @@ export type ToolResult =
       file?: { name: string; dataUrl: string };
       /** What showed the action worked (new tab, new items…), for the creation guard. */
       evidence?: string;
+      /** Tabs this call closed, confirmed gone (evidence for claimGuard). */
+      closedTabs?: number;
       /** done: the task is finished; end the loop. */
       final?: { summary: string; result?: string };
       /** update_plan: the new checklist. */
@@ -150,6 +156,21 @@ export interface AgentTab {
   url: string;
   /** The tab the agent is working in now. */
   current: boolean;
+  /** original: the user's own. unknown: in the WebHand group, but nothing records who opened it. */
+  owner: 'original' | 'opened' | 'unknown';
+  /** Opened (or first used) by the running task. */
+  thisTask: boolean;
+  /** The request of the task that opened it. */
+  task?: string;
+}
+
+export interface ClosedTabs {
+  /** Confirmed gone. */
+  closed: AgentTab[];
+  /** Asked to close, still open. */
+  failed: AgentTab[];
+  /** Left alone on purpose. */
+  kept: AgentTab[];
 }
 
 export interface AgentTabs {
@@ -158,8 +179,10 @@ export interface AgentTabs {
   switchTo(tabId: number): Promise<PageDriver>;
   /** Open a new tab in the agent's group (phase 4 tabs_create). */
   open(url: string, active: boolean): Promise<AgentTab>;
-  /** Close a tab the agent opened (never the user's starting tab). */
+  /** Close a tab the agent opened (never the user's starting tab). Throws if it stays open. */
   close(tabId: number): Promise<void>;
+  /** Close every tab WebHand opened, in any task. */
+  closeAll(opts: { keepOriginal: boolean; includeUnrecorded: boolean }): Promise<ClosedTabs>;
   /** Wait until a tab has finished loading (capped). */
   waitForLoad(tabId: number): Promise<void>;
 }
