@@ -79,6 +79,11 @@ function ApprovalPanel({ tool, onAnswer }: { tool: ToolCallView; onAnswer: ToolH
         {tool.args.ref !== undefined ? 'The target is highlighted on the page.' : ''}
         {aboutTabs ? 'Approve covers this one time.' : sensitive ? ' Sensitive actions always ask, whatever the site setting. Approve covers this action and its confirmation dialog, if one comes next.' : ' Approve covers this action only.'}
       </div>
+      {a.injection && (
+        <div className="mb-2 font-medium text-red-700 dark:text-red-300" data-testid="approval-injection">
+          A page in this task contains text that tries to instruct WebHand. Approve only if you asked for this yourself.
+        </div>
+      )}
       {a.needsFile && (
         <div className="mb-2">
           <div className="mb-1">

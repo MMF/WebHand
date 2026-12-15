@@ -18,6 +18,8 @@ export interface ApprovalPrompt {
   allowTask: boolean;
   /** upload_file: the user picks the file in the panel; Approve sends it. */
   needsFile?: { hint: string };
+  /** A page in this task tried to instruct the assistant. */
+  injection?: boolean;
 }
 
 export type ApprovalDecision = 'approve' | 'approve-task' | 'deny';
@@ -112,6 +114,8 @@ export interface UIMessage {
   shortcut?: string;
   /** Tabs this task left open, and what the user chose to do with them. */
   openedTabs?: { open: { title: string; url: string }[]; closed?: number; kept?: boolean };
+  /** Page text that tried to instruct the assistant. Shown only: never sent back to the model. */
+  injection?: { site: string; text: string };
   /** Page Q&A mode (no actions) for this message. */
   mode?: 'act' | 'ask';
 }

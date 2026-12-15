@@ -392,8 +392,8 @@ reading, acting, tab and developer tools. They don't get `ask_user`, `update_pla
 
 ## Safety model
 
-**Site permissions.** Change them from the chip at the top of the panel, or the full list
-in settings.
+**Site permissions.** The list in settings holds only the sites you add. The chip at the top
+of the panel changes the mode for the current site until Chrome closes, without adding it.
 
 | Mode | Reading | Entering or changing data | Sensitive actions |
 |---|---|---|---|
@@ -422,8 +422,11 @@ in settings.
 
 **Untrusted content.** Page text, tool results, PDFs, console output and vision
 descriptions reach the model only inside `<untrusted_page_content>` tags. The system
-prompt tells the model never to follow instructions found there. The test fixtures contain
-hidden injection text on purpose.
+prompt tells the model never to follow instructions found there. When WebHand
+spots text that tries to instruct an AI, it warns the model, tells you with a notice quoting
+the text, and adds a warning to every approval in that task. The detector knows common
+phrasings only, so the approvals stay the real protection. The test fixtures contain hidden
+injection text on purpose.
 
 **Tab isolation.** The agent works only in its own tab group. It never lists or touches
 your other tabs, and never closes the tab where the task started without asking you.

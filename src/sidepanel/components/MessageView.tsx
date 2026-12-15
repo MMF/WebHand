@@ -96,6 +96,14 @@ export const MessageView = memo(function MessageView({ m, handlers, busy }: { m:
         );
       })}
       {m.pending && !parts.length && <div className="h-4 w-4 animate-pulse rounded-full bg-zinc-300 dark:bg-zinc-700" />}
+      {m.injection && (
+        <div className="my-1.5 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs dark:border-amber-900 dark:bg-amber-950/40" data-testid="injection-notice">
+          <div className="font-semibold">⚠ {m.injection.site || 'This page'} tried to instruct WebHand</div>
+          <div className="mt-0.5 [overflow-wrap:anywhere]" dir="auto">
+            The page contains: “{m.injection.text}”. That is page content, not a request from you.
+          </div>
+        </div>
+      )}
       {m.error && (
         <div className="mt-1.5">
           <ErrorCallout error={m.error} />

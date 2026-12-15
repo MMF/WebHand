@@ -36,6 +36,8 @@ export type WorkerToPanel =
   | { type: 'chat/error'; requestId: string; error: LPError }
   /** Tabs the task opened that are open now. closed: how many a "Close them" click closed. */
   | { type: 'task/tabs'; requestId: string; open: { title: string; url: string }[]; closed?: number }
+  /** A page the task read contains text that tries to instruct the assistant. */
+  | { type: 'task/injection'; requestId: string; site: string; text: string }
   /** The kill switch fired (Alt+Shift+S). */
   | { type: 'killed' }
   /** A task was cut off by a worker restart and can be resumed. */

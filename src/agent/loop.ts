@@ -26,6 +26,7 @@ import type { ApprovalRequest, PageDriver, ToolContext, ToolImage, ToolResult } 
 import { modelInfo, resolveContext } from './autoContext';
 import { CHARS_PER_TOKEN, effectiveContext, estimateRequest, fitToBudget, pageCharsFor, replyTokens, type ContextLimits } from './contextBudget';
 import { fallbackInstructions, parseToolCalls, toTextCalls } from './fallbackParser';
+import { findInjection, INJECTION_NOTE } from './injection';
 import { LoopDetector } from './loopDetector';
 import { composeUserMessage } from './pageContext';
 import { buildSystemPrompt } from './prompt';
@@ -322,6 +323,10 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
   /** A text answer that hit the length limit is continued; this is what came before. */
   let partial = '';
   let continued = 0;
+  /** A page in this task tried to instruct the assistant. */
+  let injected = false;
+  /** Messages already searched for that: only this task's, not the chat before it. */
+  let inspected = state.requestIndex ?? 1;
   /** Messages already searched for hints that a rare tool is needed. */
   let searched = 0;
   /** JSON mode: how many tools the system prompt describes. */
@@ -389,6 +394,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
         limits.loaded = (await provider.loaded?.(input.model, AbortSignal.timeout(3000)))?.contextLength;
         budget = effectiveContext(limits);
       }
+      await checkForInjection();
       // Only the newest page outline stays in full: older ones shrink to their summary.
       const latestPage = state.pageStateIds.at(-1);
       const compacted = messages.map((m) =>
@@ -528,6 +534,23 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     // However the task ended, offer to close what it left open.
     const left = env.tabs ? await tabsOpenedBy(requestId).catch(() => []) : [];
     if (left.length) send({ type: 'task/tabs', requestId, open: left.map(({ title, url }) => ({ title, url })) });
+  }
+
+  /** Page text that gives orders: tell the model (outside the page's block) and the user, once. */
+  async function checkForInjection(): Promise<void> {
+    const from = inspected;
+    inspected = messages.length;
+    if (injected) return;
+    for (const m of messages.slice(from)) {
+      const text = m.role === 'assistant' ? null : findInjection(m.content);
+      if (!text) continue;
+      injected = true;
+      const ask = m.content.lastIndexOf('\n\nUser request: ');
+      m.content = ask >= 0 ? `${m.content.slice(0, ask)}\n\n${INJECTION_NOTE}${m.content.slice(ask)}` : `${m.content}\n\n${INJECTION_NOTE}`;
+      const tab = await env.tabs?.drv().page.getTab().catch(() => null);
+      send({ type: 'task/injection', requestId, site: siteKey(tab?.url) ?? '', text });
+      return;
+    }
   }
 
   /** Define the rare tools that the request, the page or the state of the task now calls for. */
@@ -842,6 +865,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
           site,
           allowTask: taskScope,
           ...(req.needsFile ? { needsFile: req.needsFile } : {}),
+          ...(injected ? { injection: true } : {}),
         };
         send({ type: 'chat/tool', requestId, tool: { ...view, status: 'awaiting-approval', approval } });
         if (req.targetRef !== undefined) await page.highlight([req.targetRef], 'Waiting for your approval', 0).catch(() => {});

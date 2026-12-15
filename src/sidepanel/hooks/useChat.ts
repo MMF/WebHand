@@ -80,6 +80,7 @@ export function useChat() {
         case 'chat/delta':
         case 'chat/context':
         case 'chat/tool':
+        case 'task/injection':
         case 'task/tabs':
           setMessages((ms) => applyWorkerEvent(ms, msg));
           break;
