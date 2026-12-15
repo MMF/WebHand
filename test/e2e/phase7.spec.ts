@@ -85,7 +85,7 @@ test('extract_table → CSV/JSON (table and ARIA grid), then download asks first
   expect(readFileSync(file, 'utf8')).toBe(csv);
 });
 
-test('run_js: hidden by default; when allowed in settings, every run shows the code and needs approval', async ({ context, worker, extensionId }) => {
+test('run_js: hidden by default; when allowed in settings, it asks with the code on Ask sites and runs directly in Auto', async ({ context, worker, extensionId }) => {
   await useProvider(worker, ollama.url, 'fake-agent:8b');
   await auto(worker);
   const { panel } = await openPanelFor(context, worker, extensionId, `${fixtures.url}/devtools.html`);
@@ -103,6 +103,7 @@ test('run_js: hidden by default; when allowed in settings, every run shows the c
   await expect(options.getByText('Saved')).toBeVisible();
   await options.close();
 
+  await worker.evaluate(() => chrome.storage.local.set({ sitePermissions: {} })); // Ask before acting
   ollama.requests.length = 0;
   ollama.script([
     { calls: [{ name: 'run_js', args: { code: 'return { title: document.title, rows: document.querySelectorAll("tbody tr").length }' } }] },
@@ -122,6 +123,14 @@ test('run_js: hidden by default; when allowed in settings, every run shows the c
   expect(toolMsg(1)).toContain('"title": "Sales dashboard"');
   expect(toolMsg(1)).toContain('"rows": 3');
   expect(toolMsg(2)).toContain('The script threw: Error: boom');
+
+  await auto(worker);
+  ollama.requests.length = 0;
+  ollama.script([{ calls: [{ name: 'run_js', args: { code: 'return document.title' } }] }, { text: 'done' }, { text: 'done' }]);
+  await start(panel, 'title with js');
+  await idle(panel); // an approval would wait here
+  await expect(approval).toHaveCount(0);
+  expect(toolMsg(1)).toContain('Sales dashboard');
 });
 
 test('resize_window: mobile preset changes the layout, and it is reset when the task ends', async ({ context, worker, extensionId }) => {

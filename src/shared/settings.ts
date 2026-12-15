@@ -45,7 +45,7 @@ export interface Settings {
   /** Show the agent's animated cursor on the page. */
   showCursor: boolean;
   cursorSpeed: CursorSpeed;
-  /** run_js: off by default; even when on, every run asks first. */
+  /** run_js: off by default; when on, it asks on "Ask before acting" sites only. */
   allowRunJs: boolean;
   /** Let MCP clients (Claude Code…) drive the browser through the native-messaging bridge. */
   mcpBridge: boolean;

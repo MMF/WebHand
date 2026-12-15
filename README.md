@@ -360,7 +360,7 @@ arguments are validated before a tool runs.
 | `clipboard_write` | Copies text to your clipboard | Ask mode |
 | `download` | Saves a URL, or text the agent made (CSV, JSON…), to Downloads | **Always** |
 | `resize_window` | Emulates a `mobile`, `tablet` or `desktop` viewport, or any size. Reset at task end | No |
-| `run_js` | Runs JavaScript in the page and returns the result. **Off by default**; shows the code | **Always** |
+| `run_js` | Runs JavaScript in the page and returns the result. **Off by default** | On "Ask before acting" sites, with the code shown |
 
 ### Tabs
 
@@ -406,8 +406,7 @@ of the panel changes the mode for the current site until Chrome closes, without 
 - delete, share and move;
 - sending messages or email;
 - purchases and payment or checkout submits;
-- downloads and uploads;
-- `run_js`.
+- downloads and uploads.
 
 **What an approval covers.**
 

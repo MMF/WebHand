@@ -35,7 +35,7 @@ describe('console capture', () => {
 });
 
 describe('phase 7 tools', () => {
-  it('run_js is opt-in and always sensitive; download always asks', async () => {
+  it('run_js is opt-in and follows the mode of the site; download always asks', async () => {
     expect(OPT_IN_TOOLS.has('run_js')).toBe(true);
     const runJs = TOOLS.find((t) => t.name === 'run_js');
     const download = TOOLS.find((t) => t.name === 'download');
@@ -43,7 +43,7 @@ describe('phase 7 tools', () => {
     const ctx = {} as never;
     const r1 = typeof runJs?.requiresApproval === 'function' ? await runJs.requiresApproval({ code: 'return 1' } as never, ctx) : null;
     const r2 = typeof download?.requiresApproval === 'function' ? await download.requiresApproval({ filename: 'a.csv', content: 'x' } as never, ctx) : null;
-    expect(r1).toMatchObject({ reason: 'run-js', level: 'sensitive' });
+    expect(r1).toMatchObject({ reason: 'run-js', level: 'change' });
     expect(r1?.summary).toContain('return 1');
     expect(r2).toMatchObject({ reason: 'download', level: 'sensitive' });
   });

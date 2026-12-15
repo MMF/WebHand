@@ -18,7 +18,7 @@ export function DeveloperSection({ draft, onChange, bridgeStatus }: Props) {
           label="Allow the run_js tool"
           hint={
             <>
-              Lets the agent run JavaScript in pages. Even when on, <b>every run asks you first</b> and shows the code. Only turn it on for debugging or pages
+              Lets the agent run JavaScript in pages. On sites set to “Ask before acting”, each run asks you first and shows the code. On “Act without asking” sites it <b>runs directly</b>, and a script can do anything on the page, also what would otherwise ask, such as deleting or sending. Only turn it on for debugging or pages
               where the other tools can't reach.
             </>
           }

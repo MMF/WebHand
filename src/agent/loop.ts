@@ -178,7 +178,7 @@ async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSi
       look = createLooker(provider, settings.visionModel, Math.min(numCtx, 16384), signal);
     }
   }
-  // run_js only exists when turned on in settings (and then asks every time).
+  // run_js only exists when turned on in settings (and then follows the site's mode).
   const tools = input.mode === 'ask' ? QA_TOOLS : settings.allowRunJs ? TOOLS : TOOLS.filter((t) => !OPT_IN_TOOLS.has(t.name));
   return {
     settings,

@@ -11,9 +11,10 @@ export default defineTool({
     },
     required: ['code'],
   },
+  // Turning the tool on is the user's decision; after that it follows the site's mode.
   requiresApproval({ code }) {
     const preview = code.length > 300 ? `${code.slice(0, 300)}…` : code;
-    return { reason: 'run-js', level: 'sensitive', summary: `Run JavaScript in this page:\n${preview}` };
+    return { reason: 'run-js', level: 'change', summary: `Run JavaScript in this page:\n${preview}` };
   },
   async execute({ code }, ctx) {
     if (!ctx.settings.allowRunJs) return { ok: false, error: { code: 'UNKNOWN', message: 'run_js is turned off in WebHand settings. Use the other tools.' } };
