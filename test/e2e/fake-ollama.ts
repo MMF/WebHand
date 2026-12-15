@@ -17,6 +17,7 @@ export interface ChatBody {
   think?: boolean | string;
   tools?: { function: { name: string } }[];
   format?: Record<string, unknown>;
+  options?: { num_ctx?: number; num_predict?: number };
   messages: { role: string; content: string; images?: string[]; tool_name?: string }[];
 }
 
@@ -26,10 +27,12 @@ export type ScriptArg = string | number | boolean | { $ref: string; after?: stri
 export type ScriptStep =
   /** Decide the step from what the model was sent (e.g. coordinates from a screenshot note). */
   | { dynamic: (messages: ChatBody['messages']) => ScriptStep }
+  /** An HTTP error instead of a reply. */
+  | { error: string; status?: number }
   /** Native tool calls (several = parallel calls in one reply). */
   | { calls: { name: string; args?: Record<string, ScriptArg> }[]; text?: string; delayMs?: number; thinking?: string }
   /** Plain text reply (also how JSON-fallback models "call" tools). */
-  | { text: string; delayMs?: number; thinking?: string };
+  | { text: string; delayMs?: number; thinking?: string; cut?: boolean };
 
 export interface FakeOllama {
   url: string;
@@ -39,6 +42,8 @@ export interface FakeOllama {
   /** Steps not yet used. */
   remaining(): number;
   setStrictOrigins(v: boolean): void;
+  /** What /api/ps reports for a loaded model. */
+  setLoaded(v: { context_length: number; runner: string }): void;
   close(): Promise<void>;
 }
 
@@ -49,6 +54,7 @@ const THINKING = { values: [false, 'low', 'medium', 'high', 'xhigh', 'max'], def
 export async function startFakeOllama(port = 0, opts: { alias?: string } = {}): Promise<FakeOllama> {
   const agentName = opts.alias ?? 'fake-agent:8b';
   let strict = false;
+  let loaded = { context_length: 32768, runner: 'llamacpp' };
   const requests: ChatBody[] = [];
   let queue: ScriptStep[] = [];
 
@@ -99,12 +105,13 @@ export async function startFakeOllama(port = 0, opts: { alias?: string } = {}): 
         models: [
           { name: agentName, model: agentName, size: 5_000_000_000, details: { parameter_size: '8B', quantization_level: 'Q4_K_M', family: 'fake' } },
           { name: 'fake-vision:7b', model: 'fake-vision:7b', size: 6_000_000_000, details: { parameter_size: '7B' } },
+          { name: 'fake-other:8b', model: 'fake-other:8b', size: 5_000_000_000, details: { parameter_size: '8B' } },
         ],
       });
       return;
     }
     if (req.url === '/api/ps') {
-      json(200, { models: [{ name: agentName, model: agentName, context_length: 12288 }] });
+      json(200, { models: [agentName, 'fake-other:8b'].map((name) => ({ name, model: name, ...loaded })) });
       return;
     }
     if (req.url === '/api/show') {
@@ -127,15 +134,16 @@ export async function startFakeOllama(port = 0, opts: { alias?: string } = {}): 
       const last = chat.messages.at(-1);
       const request = (last?.content ?? '').split('User request: ').at(-1) ?? '';
       const slow = request.includes('slow');
-      res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
       const line = (o: object) => res.write(`${JSON.stringify(o)}\n`);
-      const done = (n: number) => {
-        line({ message: { role: 'assistant', content: '' }, done: true, prompt_eval_count: 12, eval_count: n, eval_duration: 500_000_000, total_duration: 600_000_000 });
+      const done = (n: number, reason = 'stop') => {
+        line({ message: { role: 'assistant', content: '' }, done: true, done_reason: reason, prompt_eval_count: 12, eval_count: n, eval_duration: 500_000_000, total_duration: 600_000_000 });
         res.end();
       };
 
       let step = queue.shift();
       if (step && 'dynamic' in step) step = step.dynamic(chat.messages);
+      if (step && 'error' in step) return json(step.status ?? 500, { error: step.error });
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
       if (step && !('dynamic' in step)) {
         if (step.thinking) {
           for (const w of step.thinking.split(' ')) {
@@ -163,7 +171,7 @@ export async function startFakeOllama(port = 0, opts: { alias?: string } = {}): 
           text = String(e);
         }
         line({ message: { role: 'assistant', content: text }, done: false });
-        return done(5);
+        return done(5, step.cut ? 'length' : 'stop');
       }
 
       if (last?.role === 'user' && /use (read_page|screenshot)/.test(request)) {
@@ -198,6 +206,7 @@ export async function startFakeOllama(port = 0, opts: { alias?: string } = {}): 
     script: (steps) => void (queue = [...steps]),
     remaining: () => queue.length,
     setStrictOrigins: (v) => void (strict = v),
+    setLoaded: (v) => void (loaded = v),
     close: () =>
       new Promise((r) => {
         server.closeAllConnections();

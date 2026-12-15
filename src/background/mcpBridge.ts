@@ -5,6 +5,7 @@
  * agent session (tab group, glow, site permissions). Anything that needs approval asks with
  * a Chrome notification (Approve / Deny); closing it or waiting 2 minutes denies.
  */
+import { resolveContext } from '../agent/autoContext';
 import { AgentTabSet } from '../agent/agentTabs';
 import { createProvider } from '../providers';
 import { toLPError } from '../shared/errors';
@@ -189,7 +190,7 @@ async function call(name: string, rawArgs: Record<string, unknown>, settings: Se
           { role: 'user', content: user },
         ],
         temperature: 0,
-        numCtx: settings.numCtx,
+        numCtx: (await resolveContext(provider, settings.defaultModel, settings)).numCtx,
         signal: s.abort.signal,
         ...(format ? { format } : {}),
       })) {

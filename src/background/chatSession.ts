@@ -6,6 +6,7 @@ import { toLPError } from '../shared/errors';
 import type { PanelToWorker, WorkerToPanel } from '../shared/messages';
 import { answerApproval, answerUser } from './approvals';
 import { CdpSession } from './cdp';
+import { stopModelTest } from './modelTester';
 
 /** Every in-flight request across all panels, so the kill switch can stop them all. */
 const active = new Map<string, AbortController>();
@@ -15,6 +16,8 @@ const active = new Map<string, AbortController>();
  * Chrome suspended the previous worker: offer to resume it.
  */
 const interrupted = taskStore.markInterrupted().catch(() => null);
+
+export const isBusy = (): boolean => active.size > 0;
 
 export function stopAll(): number {
   const n = active.size;
@@ -48,6 +51,7 @@ export function handleChatPort(port: chrome.runtime.Port): void {
   });
 
   const start = (requestId: string, run: (signal: AbortSignal) => Promise<void>) => {
+    stopModelTest();
     const ctrl = new AbortController();
     active.set(requestId, ctrl);
     mine.add(requestId);

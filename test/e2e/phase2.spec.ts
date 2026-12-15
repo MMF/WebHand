@@ -96,6 +96,7 @@ test('screenshot toggle: auto-on for visual questions, sent in `images`, and can
 });
 
 test('thinking selector: defaults to Low, sends string levels, per chat', async ({ context, worker, extensionId }) => {
+  ollama.setLoaded({ context_length: 12288, runner: 'llamacpp' });
   await useProvider(worker, ollama.url, 'fake-agent:8b');
   const { panel } = await openPanelFor(context, worker, extensionId, `${fixtures.url}/article.html`);
   const select = panel.getByLabel('Thinking level');
@@ -103,9 +104,9 @@ test('thinking selector: defaults to Low, sends string levels, per chat', async 
   await expect(select.locator('option')).toHaveText(['Off', 'Low', 'Medium', 'High', 'X-High', 'Max']);
   await ask(panel, 'hello');
   expect(ollama.requests.at(-1)!.think).toBe('low');
-  // Context: min(setting 16384, model max 32768, loaded 12288) = 12288 → shown as 12K.
+  // Context: min(auto 32768, model max 32768, loaded 12288) = 12288 → shown as 12K.
   await expect(panel.getByText(/12K ctx/).first()).toBeVisible();
-  await expect(panel.getByText(/12K ctx/).first()).toHaveAttribute('title', /smallest of setting 16384, model max 32768, loaded 12288/);
+  await expect(panel.getByText(/12K ctx/).first()).toHaveAttribute('title', /smallest of auto 32768, model max 32768, loaded 12288/);
   await select.selectOption('max');
   await ask(panel, 'again');
   expect(ollama.requests.at(-1)!.think).toBe('max');

@@ -19,6 +19,8 @@ test('side menu switches panes, keeps edits across them, and saves them together
   await page.getByLabel('Max agent steps').fill('500');
   await page.getByLabel('Max agent tabs').fill('9999'); // over the maximum: corrected on blur
   await menu.getByRole('link', { name: 'Models' }).click();
+  await expect(page.getByRole('combobox', { name: 'Context size' })).toHaveValue('auto');
+  await page.getByRole('combobox', { name: 'Context size' }).selectOption('manual');
   const ctx = page.getByLabel('Context window');
   await ctx.fill('');
   await ctx.pressSequentially('8192'); // "8" alone is below the minimum and must not be rewritten
@@ -26,7 +28,7 @@ test('side menu switches panes, keeps edits across them, and saves them together
   await expect(page.getByRole('status')).toHaveText('Saved');
   await expect(page.getByRole('status')).toHaveCount(0);
   const saved = await worker.evaluate(async () => ((await chrome.storage.local.get('settings')) as { settings: Record<string, unknown> }).settings);
-  expect(saved).toMatchObject({ maxSteps: 500, maxAgentTabs: 2000, numCtx: 8192 });
+  expect(saved).toMatchObject({ maxSteps: 500, maxAgentTabs: 2000, numCtx: 8192, numCtxAuto: false });
 });
 
 test('narrow windows get the menu as a row on top, without sideways scrolling of the page', async ({ context, extensionId }) => {

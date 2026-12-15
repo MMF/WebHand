@@ -1,4 +1,5 @@
 import type { SnapshotOptions } from '../shared/pageProtocol';
+import { compactOutline, render, type OutlineLine } from './compact';
 import { fingerprintOf, type RefRegistry } from './refs';
 import {
   INLINE_TAGS,
@@ -31,7 +32,12 @@ export interface TreeResult {
   text: string;
   elements: number;
   truncated: boolean;
+  /** compact: the outline before collapsing. */
+  full?: string;
 }
+
+/** How much of a page is walked before collapsing. */
+const COMPACT_SOURCE_CHARS = 60_000;
 
 const MAX_NAME = 100;
 const MAX_TEXT_LINE = 300;
@@ -45,12 +51,13 @@ const ALWAYS_SHOWN = new Set(['heading', 'img', 'cell', 'gridcell', 'columnheade
 const LEAF_ROLES = new Set(['textbox', 'searchbox', 'combobox', 'listbox', 'slider', 'spinbutton', 'img', 'progressbar', 'meter', 'video', 'audio']);
 
 class Writer {
-  readonly lines: string[] = [];
+  readonly lines: OutlineLine[] = [];
   private chars = 0;
   elements = 0;
   truncated = false;
   private text = '';
   private textDepth = 0;
+  private textOff = false;
 
   constructor(private readonly max: number) {}
 
@@ -58,31 +65,36 @@ class Writer {
     return this.truncated;
   }
 
-  line(depth: number, s: string): void {
+  line(depth: number, text: string, role: string, off: boolean): void {
     this.flushText();
-    this.push(depth, s);
+    this.push({ depth, text, role, off });
   }
 
-  addText(depth: number, s: string): void {
-    if (!this.text) this.textDepth = depth;
+  addText(depth: number, s: string, off: () => boolean): void {
+    if (!collapse(this.text)) {
+      this.textDepth = depth;
+      this.textOff = true;
+    }
     this.text += s;
+    // Off-screen only if every piece of it is.
+    if (this.textOff && collapse(s)) this.textOff = off();
   }
 
   flushText(): void {
     const t = collapse(this.text);
     this.text = '';
-    if (t.length >= 2 || /\w/.test(t)) this.push(this.textDepth, truncate(t, MAX_TEXT_LINE));
+    if (t.length >= 2 || /\w/.test(t)) this.push({ depth: this.textDepth, text: truncate(t, MAX_TEXT_LINE), off: this.textOff });
   }
 
-  private push(depth: number, s: string): void {
+  private push(line: OutlineLine): void {
     if (this.truncated) return;
-    const line = `${'  '.repeat(Math.min(depth, 12))}${s}`;
-    if (this.chars + line.length + 1 > this.max) {
+    const { length } = render(line);
+    if (this.chars + length + 1 > this.max) {
       this.truncated = true;
       return;
     }
     this.lines.push(line);
-    this.chars += line.length + 1;
+    this.chars += length + 1;
   }
 }
 
@@ -108,14 +120,17 @@ interface Scope {
 }
 
 export function snapshotTree(doc: Document, options: SnapshotOptions, refs: RefRegistry, geo: Geometry, visitor?: Visitor): TreeResult {
-  const w = new Writer(options.maxChars);
+  const w = new Writer(options.compact ? COMPACT_SOURCE_CHARS : options.maxChars);
   const ctx: Ctx = { filter: options.filter, refs, geo, w, origin: safeOrigin(doc), offset: { x: 0, y: 0 }, visitor };
   const root = doc.body ?? doc.documentElement;
   refs.beginPass();
   if (root) walkChildren(root, ctx, { depth: 0, text: options.filter === 'all', inInteractive: false, inRow: false });
   w.flushText();
   refs.prune();
-  return { text: w.lines.join('\n'), elements: w.elements, truncated: w.truncated };
+  const full = w.lines.map(render).join('\n');
+  if (!options.compact) return { text: full, elements: w.elements, truncated: w.truncated };
+  const { text, truncated } = compactOutline(w.lines, options.maxChars);
+  return { text, elements: w.elements, truncated: truncated || w.truncated, full };
 }
 
 function safeOrigin(doc: Document): string {
@@ -153,7 +168,7 @@ function isHidden(el: Element): boolean {
 
 function visit(node: Node, ctx: Ctx, scope: Scope): void {
   if (node.nodeType === 3) {
-    if (scope.text) ctx.w.addText(scope.depth, node.textContent ?? '');
+    if (scope.text) ctx.w.addText(scope.depth, node.textContent ?? '', () => node.parentElement !== null && isOffscreen(node.parentElement, ctx));
     return;
   }
   if (node.nodeType !== 1) return;
@@ -267,9 +282,10 @@ function emit(el: Element, role: string, name: string, states: string[], ctx: Ct
     const href = shortHref(link, ctx.origin);
     if (href) line += ` → ${href}`;
   }
-  if (isOffscreen(el, ctx)) line += ' (offscreen)';
+  const off = isOffscreen(el, ctx);
+  if (off) line += ' (offscreen)';
   ctx.visitor?.({ el, ref, role, name, line });
-  ctx.w.line(scope.depth, line);
+  ctx.w.line(scope.depth, line, role, off);
   ctx.w.elements++;
   return scope.depth + 1;
 }

@@ -24,8 +24,12 @@ export interface Settings {
   /** Per-model "accepts images" override (OpenAI-compatible servers don't report it). */
   visionOverrides: Record<string, 'auto' | 'yes' | 'no'>;
   temperature: number;
-  /** Context window passed to Ollama as options.num_ctx. */
+  /** Choose the context window from the model and this computer's memory (see agent/autoContext). */
+  numCtxAuto: boolean;
+  /** The context window when numCtxAuto is off. Read it through resolveContext, not directly. */
   numCtx: number;
+  /** Run the model test when the default model changes (models on this computer only). */
+  autoModelTest: boolean;
   /** Agent loop step limit (phase 3). */
   maxSteps: number;
   /** Tabs the agent may have open at once; going over it asks the user. */
@@ -59,13 +63,18 @@ export const DEFAULT_BASE_URLS: Record<ProviderType, string> = {
   anthropic: 'https://api.anthropic.com',
 };
 
+/** The fixed default before Auto existed. Saved settings hold it even if the user never chose it. */
+const OLD_NUM_CTX = 16384;
+
 export const DEFAULT_SETTINGS: Settings = {
   provider: { type: 'ollama', baseUrl: DEFAULT_BASE_URLS.ollama, apiKey: '', preset: 'ollama' },
   defaultModel: '',
   visionModel: '',
   visionOverrides: {},
   temperature: 0.2,
-  numCtx: 16384,
+  numCtxAuto: true,
+  numCtx: OLD_NUM_CTX,
+  autoModelTest: true,
   maxSteps: 500,
   maxAgentTabs: 6,
   screenshotMaxWidth: 1280,
@@ -86,6 +95,8 @@ export function withDefaults(stored: Partial<Settings> | undefined): Settings {
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
+    // Saved before Auto existed: a context size the user picked stays; the old default becomes Auto.
+    numCtxAuto: stored?.numCtxAuto ?? (stored?.numCtx === undefined || stored.numCtx === OLD_NUM_CTX),
     provider: { ...DEFAULT_SETTINGS.provider, ...stored?.provider },
   };
 }

@@ -1,3 +1,4 @@
+import { SNAPSHOT_MAX_CHARS } from '../agent/contextBudget';
 import { getSiteMode } from '../shared/permissions';
 import { wrapUntrusted } from '../shared/untrusted';
 import { defineTool } from './types';
@@ -55,7 +56,7 @@ export default defineTool({
     }
     const page = await ctx.tabs.switchTo(tab.id);
     await ctx.tabs.waitForLoad(tab.id);
-    const snap = await page.snapshot({ filter: 'all', maxChars: ctx.settings.pageContextChars });
+    const snap = await page.snapshot({ filter: 'all', maxChars: Math.min(ctx.settings.pageContextChars, SNAPSHOT_MAX_CHARS), compact: true });
     return {
       ok: true,
       content: `Opened and switched to tab_id ${tab.id}: "${snap.title}" ${snap.url}\n\nPage now:\n${wrapUntrusted(snap.text || '(no readable elements)', { url: snap.url, title: snap.title })}`,

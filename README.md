@@ -189,13 +189,33 @@ What to know:
 
 The context window is the **smallest** of three values:
 
-- your `num_ctx` setting;
+- your context setting. **Auto** (the default) picks the smallest of the model's maximum, 65,536
+  and what fits in this computer's memory; or set `num_ctx` yourself;
 - the model's maximum, from `/api/show` (or the provider's model list or Models API);
 - what Ollama actually loaded, from `/api/ps`.
 
 Nothing is keyed on model names, so brand-new models work without code changes. Hover the
-`… ctx` stat in the panel for the breakdown. Older tool results and history are trimmed to
-fit.
+`… ctx` stat in the panel for the breakdown, or the model name for the runner and the context
+that is loaded.
+
+Before each request WebHand estimates its size, tool definitions included, and keeps room for
+the reply (4,096 tokens, more when the model thinks). If it doesn't fit, older results,
+history and finished steps are trimmed first; your request always stays. Below 32K, long
+tasks may fail, and the panel says so.
+
+Page outlines are capped at about 6K tokens. Long tables are cut to their first rows and the
+ones in view, and on big pages each off-screen section becomes one line.
+
+### Model test
+
+**Settings → Models → Test model for agent use** runs five checks: a tool call, a call with
+nested arguments, an image, a 10-step tool loop, and the context that was really loaded. It
+also shows the speed. It runs by itself when you switch to another local model (you can turn
+that off); starting a task stops it.
+
+If a model's output is cut off or isn't a valid tool call, WebHand asks again: the same
+request, then with less context and low thinking, then with tool calls as plain JSON. The
+activity log shows each retry.
 
 ## Using WebHand
 

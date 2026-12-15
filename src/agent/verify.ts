@@ -75,6 +75,8 @@ export function describeChange(before: Observed, after: Observed, extra: string[
   const notes: string[] = [];
   if (after.state.pageId !== before.state.pageId || after.state.url !== before.state.url) {
     notes.push(`Navigated to ${after.state.url}${after.state.title ? ` ("${after.state.title}")` : ''}.`);
+    // A new document: everything is new, and the outline that follows shows it.
+    if (after.state.pageId !== before.state.pageId) return { changed: true, text: [...notes, ...extra].join('\n') };
   } else if (after.state.title !== before.state.title) {
     notes.push(`Page title changed to "${after.state.title}".`);
   }

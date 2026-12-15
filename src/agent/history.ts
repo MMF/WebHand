@@ -1,5 +1,5 @@
 import type { ChatMessage } from '../providers/types';
-import type { UIMessage } from '../shared/chat';
+import { RETRY, type UIMessage } from '../shared/chat';
 
 /**
  * Earlier turns, compacted for the model: only the newest message carries a full page
@@ -20,7 +20,7 @@ export function compactHistory(messages: UIMessage[]): ChatMessage[] {
       .join('')
       .trim();
     const parts = m.parts ?? [];
-    const tools = parts.flatMap((p) => (p.kind === 'tool' && p.tool.name !== 'done' ? [p.tool.summary ?? p.tool.name] : []));
+    const tools = parts.flatMap((p) => (p.kind === 'tool' && p.tool.name !== 'done' && p.tool.name !== RETRY ? [p.tool.summary ?? p.tool.name] : []));
     // A finished task's done card is its answer.
     const final = parts.flatMap((p) => (p.kind === 'tool' && p.tool.final ? [`${p.tool.final.summary}${p.tool.final.result ? `\n\n${p.tool.final.result}` : ''}`] : []));
     const note = `${final.length ? `${text ? '\n\n' : ''}${final.join('\n')}` : ''}${tools.length ? `\n\n[Tools used: ${tools.join(' ')}]` : ''}`;

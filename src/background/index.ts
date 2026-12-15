@@ -2,15 +2,18 @@ import { createProvider } from '../providers';
 import { toLPError } from '../shared/errors';
 import { CHAT_PORT, isRpcRequest, type RpcRequest, type RpcResponse, type WorkerToPanel } from '../shared/messages';
 import { getSettings } from '../shared/settings';
-import { handleChatPort, stopAll } from './chatSession';
+import { handleChatPort, isBusy, stopAll } from './chatSession';
 import './contextMenu';
 import { watchTabs } from '../agent/tabRegistry';
+import { modelStatus } from '../agent/autoContext';
 import { stopBridge } from './mcpBridge';
+import { stopModelTest, testModel, watchDefaultModel } from './modelTester';
 import { recordStep } from './recorder';
 import { runSchedule } from './scheduler';
 import type { RecordedStep } from '../shared/recordings';
 
 watchTabs();
+watchDefaultModel(isBusy);
 
 const panelPorts = new Set<chrome.runtime.Port>();
 
@@ -33,6 +36,7 @@ chrome.runtime.onConnect.addListener((port) => {
 function killSwitch(): void {
   stopAll();
   stopBridge();
+  stopModelTest();
   const msg: WorkerToPanel = { type: 'killed' };
   for (const p of panelPorts) p.postMessage(msg);
 }
@@ -64,13 +68,21 @@ chrome.runtime.onMessage.addListener((msg: unknown, sender, sendResponse) => {
 
 async function handleRpc(msg: RpcRequest): Promise<RpcResponse<unknown>> {
   try {
-    const provider = createProvider(msg.provider ?? (await getSettings()).provider);
     const signal = AbortSignal.timeout(15_000);
+    const provider = async () => createProvider(('provider' in msg ? msg.provider : undefined) ?? (await getSettings()).provider);
     switch (msg.type) {
+      case 'models/status':
+        return { ok: true, value: await modelStatus(msg.model, await getSettings()) };
+      case 'models/test':
+        void testModel(msg.settings);
+        return { ok: true, value: true };
+      case 'models/stopTest':
+        stopModelTest();
+        return { ok: true, value: true };
       case 'models/list':
-        return { ok: true, value: await provider.listModels(signal) };
+        return { ok: true, value: await (await provider()).listModels(signal) };
       case 'models/describe':
-        return { ok: true, value: await provider.describeModel(msg.model, signal) };
+        return { ok: true, value: await (await provider()).describeModel(msg.model, signal) };
     }
   } catch (err) {
     const e = toLPError(err);

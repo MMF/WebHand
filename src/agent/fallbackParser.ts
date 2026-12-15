@@ -1,3 +1,5 @@
+import type { ChatMessage } from '../providers/types';
+
 /**
  * Tool calls for models without native tool calling: the model writes
  *   ```json
@@ -140,11 +142,26 @@ export function parseToolCalls(text: string, knownTools: readonly string[]): Par
   };
 }
 
+/**
+ * A conversation with native tool calls, as the same conversation in JSON mode, for a
+ * request that offers no native tools.
+ */
+export function toTextCalls(messages: readonly ChatMessage[]): ChatMessage[] {
+  return messages.map((m): ChatMessage => {
+    if (m.role === 'assistant' && m.toolCalls?.length) {
+      const blocks = m.toolCalls.map((c) => `\`\`\`json\n${JSON.stringify({ tool: c.name, args: c.arguments })}\n\`\`\``);
+      return { role: 'assistant', content: [m.content, ...blocks].filter(Boolean).join('\n') };
+    }
+    if (m.role === 'tool') return { role: 'user', content: `Result of ${m.toolName ?? 'the tool'}:\n${m.content}`, ...(m.images ? { images: m.images } : {}) };
+    return m;
+  });
+}
+
 /** Instructions appended to the system prompt in fallback mode. */
 export function fallbackInstructions(tools: readonly { name: string; description: string; schema: unknown }[]): string {
   const lines = tools.map((t) => `- ${t.name}: ${t.description}\n  args schema: ${JSON.stringify(t.schema)}`);
   return `## How to call tools
-Your model has no native tool calling, so call a tool by replying with ONE fenced JSON block and nothing after it:
+Call a tool by replying with ONE fenced JSON block and nothing after it:
 \`\`\`json
 {"tool": "click", "args": {"ref": 12}}
 \`\`\`

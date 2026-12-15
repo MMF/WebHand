@@ -13,7 +13,7 @@ test('settings page: test connection lists models with capabilities', async ({ c
   await page.goto(`chrome-extension://${extensionId}/src/options/index.html`);
   await page.getByLabel('Base URL').fill(ollama.url);
   await page.getByRole('button', { name: 'Test connection' }).click();
-  await expect(page.getByText('Connected · 2 models')).toBeVisible();
+  await expect(page.getByText('Connected · 3 models')).toBeVisible();
   await expect(page.locator('li', { hasText: 'fake-agent:8b' }).getByText('tools', { exact: true })).toBeVisible();
   await expect(page.locator('li', { hasText: 'fake-vision:7b' }).getByText('vision', { exact: true })).toBeVisible();
   // No default model saved yet: the tool-capable one is preselected.

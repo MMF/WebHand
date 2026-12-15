@@ -7,6 +7,9 @@ interface Props {
   models: ModelInfo[];
   model: string;
   loading: boolean;
+  /** Runner and loaded context, shown on hover. */
+  modelTitle: string;
+  onModelHover: () => void;
   onModel: (id: string) => void;
   onRefresh: () => void;
   onNewChat: () => void;
@@ -48,13 +51,15 @@ function SiteChip({ site, onSiteMode }: { site: { host: string; mode: SiteMode }
 const iconBtn =
   'rounded-md p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-100';
 
-export function Header({ models, model, loading, onModel, onRefresh, onNewChat, onHistory, site, onSiteMode }: Props) {
+export function Header({ models, model, loading, modelTitle, onModelHover, onModel, onRefresh, onNewChat, onHistory, site, onSiteMode }: Props) {
   const known = models.some((m) => m.id === model);
   return (
     <header className="flex items-center gap-1 border-b border-zinc-200 px-2 py-1.5 dark:border-zinc-800">
       <img src="/icons/icon-32.png" alt="" className="h-5 w-5" />
       <select
         aria-label="Model"
+        title={modelTitle}
+        onMouseEnter={onModelHover}
         className="min-w-0 flex-1 truncate rounded-md bg-transparent px-1.5 py-1 font-medium hover:bg-zinc-100 focus:outline-none dark:hover:bg-zinc-800"
         value={model}
         onChange={(e) => onModel(e.target.value)}

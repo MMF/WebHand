@@ -4,6 +4,9 @@ import type { ThinkValue } from '../providers/think';
 import type { LPError } from './errors';
 import type { ApprovalReason } from '../tools/types';
 
+/** Log entry (shown as a tool card, but not a tool): the model's reply was unusable and was asked for again. */
+export const RETRY = 'model_retry';
+
 /** An action waiting for the user's go-ahead. */
 export interface ApprovalPrompt {
   id: string;

@@ -1,12 +1,43 @@
 import { WebHandError } from '../shared/errors';
 import { arr, isRecord, num, str } from '../shared/guards';
 import { normalizeBaseUrl, type ProviderConfig } from '../shared/settings';
-import { badResponse, request } from './http';
+import { badResponse, badToolCall, isBadOutput, request } from './http';
 import { readNdjson } from './streams';
 import { parseThinking } from './think';
-import type { Capability, ChatChunk, ChatMessage, ChatRequest, ModelInfo, Provider, ToolCall } from './types';
+import type { Capability, ChatChunk, ChatMessage, ChatRequest, LoadedModel, ModelInfo, Provider, Runner, ToolCall } from './types';
 
 const KNOWN_CAPS: readonly Capability[] = ['completion', 'tools', 'vision', 'thinking', 'embedding'];
+
+/** Runner per "<base URL> <model>", from whichever endpoint reported it last. For error details. */
+const runners = new Map<string, Runner>();
+
+/** "mlx", "llamacpp", "ggml"… → one of two names. GGUF files always run on llama.cpp. */
+export function parseRunner(runner: unknown, format?: unknown): Runner | undefined {
+  const r = typeof runner === 'string' ? runner : '';
+  if (/mlx/i.test(r)) return 'mlx';
+  if (/llama|ggml|gguf/i.test(r) || format === 'gguf') return 'llama';
+  return undefined;
+}
+
+/**
+ * Bytes of attention cache per token of context (16-bit keys and values). Hybrid models
+ * keep it only in their full-attention layers.
+ */
+export function kvBytesPerToken(info: Record<string, unknown>): number | undefined {
+  const get = (suffix: string) => Object.entries(info).find(([k]) => k.endsWith(suffix) && !k.startsWith('general.'))?.[1];
+  const blocks = num(get('.block_count'));
+  const heads = num(get('.attention.head_count'));
+  const rawKv = get('.attention.head_count_kv');
+  const width = num(get('.embedding_length'));
+  const key = num(get('.attention.key_length')) ?? (width && heads ? width / heads : undefined);
+  const value = num(get('.attention.value_length')) ?? key;
+  if (!blocks || !key || !value) return undefined;
+  // Some models list the cached heads per layer.
+  const total = Array.isArray(rawKv) ? rawKv.reduce((n: number, h) => n + (num(h) ?? 0), 0) : (num(rawKv) ?? 0) * Math.ceil(blocks / (num(get('.full_attention_interval')) || 1));
+  return total ? total * (key + value) * 2 : undefined;
+}
+
+const sameModel = (a: string, b: string) => a.replace(/:latest$/, '') === b.replace(/:latest$/, '');
 
 export class OllamaProvider implements Provider {
   readonly config: ProviderConfig;
@@ -34,6 +65,7 @@ export class OllamaProvider implements Provider {
           parameterSize: str(details.parameter_size),
           quantization: str(details.quantization_level),
           family: str(details.family) || undefined,
+          runner: parseRunner(details.runner, details.format),
           capabilities: Array.isArray(m.capabilities) ? parseCaps(m.capabilities) : undefined,
         };
       })
@@ -61,18 +93,38 @@ export class OllamaProvider implements Provider {
     }
   }
 
-  async loadedContext(id: string, signal?: AbortSignal): Promise<number | undefined> {
+  runnerOf(id: string): Runner | undefined {
+    return runners.get(`${this.base} ${id}`);
+  }
+
+  private noteRunner(id: string, runner: Runner | undefined): Runner | undefined {
+    if (runner) runners.set(`${this.base} ${id}`, runner);
+    return runner;
+  }
+
+  async loaded(id: string, signal?: AbortSignal): Promise<LoadedModel | undefined> {
     try {
       const res = await request(this.config, `${this.base}/api/ps`, { signal });
       const json: unknown = await res.json();
       if (!isRecord(json)) return undefined;
-      const norm = (s: string) => s.replace(/:latest$/, '');
       const hit = arr(json.models)
         .filter(isRecord)
-        .find((m) => norm(str(m.model) ?? str(m.name) ?? '') === norm(id));
-      return hit ? num(hit.context_length) : undefined;
+        .find((m) => sameModel(str(m.model) ?? str(m.name) ?? '', id));
+      if (!hit) return undefined;
+      const details = isRecord(hit.details) ? hit.details : {};
+      return { contextLength: num(hit.context_length), runner: this.noteRunner(id, parseRunner(hit.runner, details.format)) };
     } catch {
       return undefined; // older Ollama, or not loaded yet: unknown, not an error
+    }
+  }
+
+  /** Size on disk, which /api/show doesn't report. */
+  private async sizeOf(id: string, signal?: AbortSignal): Promise<number | undefined> {
+    try {
+      const json: unknown = await (await request(this.config, `${this.base}/api/tags`, { signal })).json();
+      return isRecord(json) ? num(arr(json.models).filter(isRecord).find((m) => sameModel(str(m.model) ?? str(m.name) ?? '', id))?.size) : undefined;
+    } catch {
+      return undefined;
     }
   }
 
@@ -94,6 +146,9 @@ export class OllamaProvider implements Provider {
     }
     return {
       id,
+      sizeBytes: await this.sizeOf(id, signal),
+      runner: this.noteRunner(id, parseRunner(details.runner, details.format)),
+      kvBytesPerToken: isRecord(json.model_info) ? kvBytesPerToken(json.model_info) : undefined,
       parameterSize: str(details.parameter_size) || undefined,
       quantization: str(details.quantization_level) || undefined,
       family: str(details.family) || undefined,
@@ -117,7 +172,7 @@ export class OllamaProvider implements Provider {
           : {}),
         ...(req.think !== undefined ? { think: req.think } : {}),
         ...(req.format ? { format: req.format } : {}),
-        options: { temperature: req.temperature, num_ctx: req.numCtx },
+        options: { temperature: req.temperature, num_ctx: req.numCtx, ...(req.numPredict ? { num_predict: req.numPredict } : {}) },
       }),
       signal: req.signal,
     });
@@ -128,7 +183,7 @@ export class OllamaProvider implements Provider {
       if (!isRecord(line)) continue;
       const error = str(line.error);
       if (error) {
-        throw new WebHandError({ code: 'HTTP_ERROR', message: `Ollama: ${error}` });
+        throw new WebHandError({ code: isBadOutput(error) ? 'BAD_TOOL_CALL' : 'HTTP_ERROR', message: `Ollama: ${error}` });
       }
       const msg = isRecord(line.message) ? line.message : {};
       const thinking = str(msg.thinking);
@@ -146,6 +201,7 @@ export class OllamaProvider implements Provider {
         const totalNs = num(line.total_duration);
         yield {
           type: 'done',
+          ...(line.done_reason === 'length' ? { cut: true } : {}),
           stats: {
             promptTokens: num(line.prompt_eval_count),
             completionTokens: evalCount,
@@ -182,9 +238,9 @@ export function parseToolCall(raw: unknown, seq: number): ToolCall | null {
   let args: unknown = raw.function.arguments;
   if (typeof args === 'string') {
     try {
-      args = JSON.parse(args);
+      args = args.trim() ? JSON.parse(args) : {};
     } catch {
-      args = {};
+      throw badToolCall(name, String(args));
     }
   }
   return { id: str(raw.id) ?? `call_${seq}`, name, arguments: isRecord(args) ? args : {} };

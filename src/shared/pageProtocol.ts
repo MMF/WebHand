@@ -5,6 +5,8 @@ export type SnapshotFilter = 'interactive' | 'all';
 export interface SnapshotOptions {
   filter: SnapshotFilter;
   maxChars: number;
+  /** For the model: collapse long tables and off-screen sections (content/compact.ts). */
+  compact?: boolean;
   /** Set by sendToTab: number new refs above this (unique across a tab's documents). */
   refBase?: number;
 }
@@ -16,6 +18,8 @@ export interface PageSnapshot {
   pageId: string;
   /** Formatted tree, `[12] button "Sign in"` lines. */
   text: string;
+  /** compact: the outline before collapsing, for comparing the page before and after an action. */
+  full?: string;
   /** Element lines emitted, and whether maxChars cut the tree short. */
   elements: number;
   truncated: boolean;

@@ -40,6 +40,7 @@ export default defineManifest({
     'alarms',
     'notifications',
     'downloads',
+    'system.memory',
     ...(process.env.WEBHAND_E2E ? OPTIONAL_PERMISSIONS : []),
   ],
   // Asked for only when the user turns the feature on in options. The E2E build grants them

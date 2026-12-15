@@ -20,6 +20,18 @@ export interface ModelInfo {
   capabilities?: Capability[];
   contextLength?: number;
   thinking?: ModelThinking;
+  /** What runs the model in Ollama: MLX, or llama.cpp (GGUF). */
+  runner?: Runner;
+  /** Estimated memory per token of context, from the model's attention layout (undefined = not reported). */
+  kvBytesPerToken?: number;
+}
+
+export type Runner = 'mlx' | 'llama';
+
+/** A model that is in memory now. */
+export interface LoadedModel {
+  contextLength?: number;
+  runner?: Runner;
 }
 
 export interface ToolCall {
@@ -61,6 +73,8 @@ export interface ChatRequest {
   messages: ChatMessage[];
   temperature: number;
   numCtx: number;
+  /** Most tokens to generate, thinking included (Ollama num_predict). Omitted = no limit. */
+  numPredict?: number;
   signal: AbortSignal;
   tools?: ToolSpec[];
   /** Omitted = let the server decide. Validate with resolveThink() first. */
@@ -85,13 +99,16 @@ export type ChatChunk =
   | { type: 'tool_call'; call: ToolCall }
   /** The provider's own copy of the assistant turn, to keep in the history. */
   | { type: 'raw'; raw: ProviderRaw }
-  | { type: 'done'; stats: ChatStats };
+  /** cut: generation stopped at the length limit, so the reply is incomplete. */
+  | { type: 'done'; stats: ChatStats; cut?: boolean };
 
 export interface Provider {
   readonly config: ProviderConfig;
   listModels(signal?: AbortSignal): Promise<ModelInfo[]>;
   describeModel(id: string, signal?: AbortSignal): Promise<ModelInfo>;
-  /** Context the server actually loaded the model with (Ollama /api/ps), if loaded. */
-  loadedContext?(id: string, signal?: AbortSignal): Promise<number | undefined>;
+  /** The model as the server has it in memory now (Ollama /api/ps); undefined = not loaded or unknown. */
+  loaded?(id: string, signal?: AbortSignal): Promise<LoadedModel | undefined>;
+  /** The model's runner, as far as earlier calls reported it. */
+  runnerOf?(id: string): Runner | undefined;
   chat(req: ChatRequest): AsyncGenerator<ChatChunk, void, undefined>;
 }

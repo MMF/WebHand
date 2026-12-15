@@ -75,6 +75,7 @@ if (!g.__webhandContent) {
           text: tree.text,
           elements: tree.elements,
           truncated: tree.truncated,
+          ...(tree.full !== undefined ? { full: tree.full } : {}),
           maxRef: refs.maxRef(),
           viewport: {
             width: innerWidth,

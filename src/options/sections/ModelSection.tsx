@@ -2,7 +2,9 @@ import { THINK_LEVELS, thinkLabel, type ThinkValue } from '../../providers/think
 import type { ModelInfo } from '../../providers/types';
 import type { Settings } from '../../shared/settings';
 import { detectedVision } from '../../agent/vision';
-import { Card, Field, input, NumberRow, Rows, SelectRow } from '../ui';
+import { AUTO_MAX } from '../../agent/autoContext';
+import { Card, Field, input, NumberRow, Rows, SelectRow, SwitchRow } from '../ui';
+import { ModelTest } from './ModelTest';
 
 interface Props {
   draft: Settings;
@@ -70,6 +72,17 @@ export function ModelSection({ draft, models, onChange }: Props) {
           </div>
         </div>
       </Card>
+      <Card title="Model test">
+        <Rows>
+          <ModelTest settings={draft} />
+          <SwitchRow
+            label="Test automatically"
+            hint="Each time you switch to another one. Only for models on your own computer or network; a task you start stops the test."
+            checked={draft.autoModelTest}
+            onChange={(autoModelTest) => onChange({ autoModelTest })}
+          />
+        </Rows>
+      </Card>
       <Card title="Generation">
         <Rows>
           <SelectRow
@@ -89,7 +102,18 @@ export function ModelSection({ draft, models, onChange }: Props) {
             ))}
           </SelectRow>
           <NumberRow label="Temperature" hint="Lower is more deterministic. 0.1–0.3 suits agents." value={draft.temperature} min={0} max={2} step={0.1} onChange={(temperature) => onChange({ temperature })} />
-          <NumberRow label="Context window (num_ctx)" hint="Tokens. Ollama loads the model with this window (more uses more memory); for hosted APIs it caps how much of each page and history is sent (and billed)." value={draft.numCtx} min={2048} max={262144} step={1024} onChange={(numCtx) => onChange({ numCtx })} />
+          <SelectRow
+            label="Context size"
+            hint={`Auto uses the most the model supports, up to ${AUTO_MAX.toLocaleString('en-US')} tokens, and less if it would not fit in this computer's memory.`}
+            value={draft.numCtxAuto ? 'auto' : 'manual'}
+            onChange={(v) => onChange({ numCtxAuto: v === 'auto' })}
+          >
+            <option value="auto">Auto</option>
+            <option value="manual">Set it myself</option>
+          </SelectRow>
+          {!draft.numCtxAuto && (
+          <NumberRow label="Context window (num_ctx)" hint="Tokens. Below 32768, long tasks may fail. Ollama loads the model with this window (more uses more memory); for hosted APIs it caps how much of each page and history is sent (and billed)." value={draft.numCtx} min={2048} max={262144} step={1024} onChange={(numCtx) => onChange({ numCtx })} />
+          )}
         </Rows>
       </Card>
     </>

@@ -159,9 +159,9 @@ export function createActionDriver(tabId: number, opts: DriverOptions): ActionDr
   const observe = async (): Promise<Observed & { snapshot: PageSnapshot }> => {
     const [state, snapshot] = await Promise.all([
       send<PageState>({ type: 'page/state' }),
-      send<PageSnapshot>({ type: 'page/snapshot', options: { filter: 'all', maxChars: opts.outlineChars } }),
+      send<PageSnapshot>({ type: 'page/snapshot', options: { filter: 'all', maxChars: opts.outlineChars, compact: true } }),
     ]);
-    return { state, outline: snapshot.text, snapshot };
+    return { state, outline: snapshot.full ?? snapshot.text, snapshot };
   };
 
   /** Wait for navigation, network quiet and DOM quiet (each ≤ a few seconds). */

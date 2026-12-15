@@ -53,7 +53,7 @@ test('chat works with thinking "low" and page context (code word from the outlin
   const stats = panel.getByText(/K ctx/).last();
   const note = await stats.getAttribute('title');
   console.log(`context: ${note}`);
-  expect(note).toMatch(/smallest of setting \d+, model max (\d+|unknown), loaded (\d+|unknown)/);
+  expect(note).toMatch(/smallest of (setting|auto) \d+, model max (\d+|unknown), loaded (\d+|unknown)/);
 });
 
 test('acceptance: "what can you see in this page?" lists the real file and folder names', async ({ context, worker, extensionId }) => {

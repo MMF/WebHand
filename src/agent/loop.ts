@@ -1,5 +1,5 @@
-import { createProvider } from '../providers';
-import type { ThinkValue } from '../providers/think';
+import { createProvider, requestFacts } from '../providers';
+import { resolveThink, type ThinkValue } from '../providers/think';
 import type { ChatMessage, ChatStats, ModelInfo, Provider, ProviderRaw, ToolCall } from '../providers/types';
 import { AgentTabSet } from './agentTabs';
 import { addEvidence, noEvidence, unprovenClaim, type Evidence } from './claimGuard';
@@ -10,7 +10,7 @@ import { CURSOR_MS } from '../shared/settings';
 import { waitForApproval } from '../background/approvals';
 import { activeTab, isRestrictedUrl } from '../background/page';
 import { toDataUrl } from '../background/images';
-import type { ApprovalPrompt, PageContextView, ToolCallView } from '../shared/chat';
+import { RETRY, type ApprovalPrompt, type PageContextView, type ToolCallView } from '../shared/chat';
 import { WebHandError, toLPError, type LPError } from '../shared/errors';
 import type { WorkerToPanel } from '../shared/messages';
 import type { PageSnapshot } from '../shared/pageProtocol';
@@ -22,8 +22,9 @@ import type { Tool } from '../tools/types';
 import { wrapUntrusted } from '../shared/untrusted';
 import { waitForUserAnswer } from '../background/approvals';
 import type { ApprovalRequest, PageDriver, ToolContext, ToolImage, ToolResult } from '../tools/types';
-import { effectiveContext, fitToBudget, pageCharsFor, requestNumCtx, type ContextLimits } from './contextBudget';
-import { fallbackInstructions, parseToolCalls } from './fallbackParser';
+import { modelInfo, resolveContext } from './autoContext';
+import { CHARS_PER_TOKEN, effectiveContext, estimateRequest, fitToBudget, pageCharsFor, replyTokens, type ContextLimits } from './contextBudget';
+import { fallbackInstructions, parseToolCalls, toTextCalls } from './fallbackParser';
 import { LoopDetector } from './loopDetector';
 import { composeUserMessage } from './pageContext';
 import { buildSystemPrompt } from './prompt';
@@ -53,17 +54,6 @@ export interface TurnInput {
 }
 
 type Send = (msg: WorkerToPanel) => void;
-
-const modelCache = new Map<string, { info: ModelInfo; at: number }>();
-
-async function modelInfo(provider: Provider, model: string): Promise<ModelInfo> {
-  const key = `${provider.config.baseUrl}|${model}`;
-  const hit = modelCache.get(key);
-  if (hit && Date.now() - hit.at < 60_000) return hit.info;
-  const info = await provider.describeModel(model, AbortSignal.timeout(10_000)).catch((): ModelInfo => ({ id: model }));
-  modelCache.set(key, { info, at: Date.now() });
-  return info;
-}
 
 /** Short args for a GIF caption, e.g. `ref=12 text="Grace"`. */
 function briefArgs(args: Record<string, unknown>): string {
@@ -104,7 +94,7 @@ async function gatherContext(
   let error: LPError | undefined;
   if (settings.autoPageContext) {
     try {
-      snapshot = await page.snapshot({ filter: 'all', maxChars: pageChars });
+      snapshot = await page.snapshot({ filter: 'all', maxChars: pageChars, compact: true });
       Object.assign(view, {
         url: snapshot.url,
         title: snapshot.title,
@@ -147,6 +137,7 @@ async function resolveTab(input: Pick<TurnInput, 'tabId' | 'windowId' | 'noTab'>
 interface Env {
   settings: Settings;
   provider: Provider;
+  info: ModelInfo;
   vision: boolean;
   /** Dual-model mode: the vision model describes images for a main model that can't see. */
   look: Looker | null;
@@ -163,11 +154,13 @@ interface Env {
 async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSignal): Promise<Env> {
   const settings = await getSettings();
   const provider = createProvider(settings.provider);
-  const info = await modelInfo(provider, input.model);
+  const { info, numCtx, auto, live } = await resolveContext(provider, input.model, settings);
   const limits: ContextLimits = {
-    setting: settings.numCtx,
+    setting: auto ? numCtx : settings.numCtx,
+    auto,
     modelMax: info.contextLength,
-    loaded: await provider.loadedContext?.(input.model, AbortSignal.timeout(3000)),
+    // Loaded with less than we ask for: Ollama reloads it on the first request, so look again after that.
+    loaded: live?.contextLength && live.contextLength >= numCtx ? live.contextLength : undefined,
   };
   // Context budget for the action outline: generous, but never more than ~35% of the window.
   const outlineChars = pageCharsFor(effectiveContext(limits).tokens, settings.pageContextChars);
@@ -177,12 +170,13 @@ async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSi
     const vInfo = await modelInfo(provider, settings.visionModel);
     // Unknown capabilities (OpenAI-compatible) count as "can see": the user picked it as the vision model.
     if (settings.visionOverrides[settings.visionModel] !== 'no' && (vInfo.capabilities?.includes('vision') ?? true)) {
-      look = createLooker(provider, settings.visionModel, Math.min(settings.numCtx, 16384), signal);
+      look = createLooker(provider, settings.visionModel, Math.min(numCtx, 16384), signal);
     }
   }
   return {
     settings,
     provider,
+    info,
     vision,
     look,
     // run_js only exists when turned on in settings (and then asks every time).
@@ -199,13 +193,13 @@ async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSi
           })
         : null,
     limits,
-    numCtx: requestNumCtx(limits),
+    numCtx,
   };
 }
 
-function systemPrompt(env: Env, unattended = false): string {
+function systemPrompt(env: Env, unattended = false, json = env.fallback): string {
   const base = buildSystemPrompt({ tools: env.tools, vision: env.vision, describedImages: env.look !== null, canAct: env.tabs !== null && env.tools !== QA_TOOLS, maxTabs: env.settings.maxAgentTabs, unattended });
-  return env.fallback ? `${base}\n\n${fallbackInstructions(env.tools.map((t) => ({ name: t.name, description: t.description, schema: t.schema })))}` : base;
+  return json ? `${base}\n\n${fallbackInstructions(env.tools.map((t) => ({ name: t.name, description: t.description, schema: t.schema })))}` : base;
 }
 
 export async function runTurn(input: TurnInput, signal: AbortSignal, send: Send): Promise<void> {
@@ -262,6 +256,7 @@ export async function runTurn(input: TurnInput, signal: AbortSignal, send: Send)
           : {}),
       },
     ],
+    requestIndex: input.history.length + 1,
     step: 0,
     tabId: env.tabs?.current ?? null,
     pageStateIds: [],
@@ -287,6 +282,17 @@ export async function resumeTask(state: TaskState, signal: AbortSignal, send: Se
   await runSteps(state, env, signal, send);
 }
 
+/** One model reply. */
+interface Reply {
+  content: string;
+  calls: ToolCall[];
+  raw?: ProviderRaw;
+  /** Asked for in JSON mode: tool calls are text. */
+  json: boolean;
+  /** It stopped at the length limit. */
+  cut: boolean;
+}
+
 interface Grant {
   category: string;
   site: string;
@@ -305,6 +311,11 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
   const total: ChatStats = { promptTokens: 0, completionTokens: 0, totalMs: 0 };
   let trimmed = { compactedToolResults: 0, droppedMessages: 0 };
   let parseRetried = false;
+  /** Steps that only worked as JSON text: after two, the task stays in that mode. */
+  let jsonRescues = 0;
+  /** A text answer that hit the length limit is continued; this is what came before. */
+  let partial = '';
+  let continued = 0;
   let nudged = false;
   /** Action tools ran in this turn: then the task should end with done. */
   let acted = false;
@@ -334,6 +345,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
       requestId,
       input,
       messages,
+      requestIndex: state.requestIndex,
       step: state.step,
       tabId: env.tabs?.current ?? null,
       pageStateIds: state.pageStateIds,
@@ -348,7 +360,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
       const step = state.step;
       if (signal.aborted) throw stoppedError();
       if (step > 0 && limits.loaded === undefined) {
-        limits.loaded = await provider.loadedContext?.(input.model, AbortSignal.timeout(3000));
+        limits.loaded = (await provider.loaded?.(input.model, AbortSignal.timeout(3000)))?.contextLength;
         budget = effectiveContext(limits);
       }
       // Only the newest page outline stays in full: older ones shrink to their summary.
@@ -356,42 +368,9 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
       const compacted = messages.map((m) =>
         m.toolCallId && m.toolCallId !== latestPage && state.pageStateIds.includes(m.toolCallId) ? { ...m, content: summaries.get(m.toolCallId) ?? m.content } : m,
       );
-      const fitted = fitToBudget(compacted, budget.tokens, summaries);
-      trimmed = {
-        compactedToolResults: Math.max(trimmed.compactedToolResults, fitted.compactedToolResults),
-        droppedMessages: Math.max(trimmed.droppedMessages, fitted.droppedMessages),
-      };
-
-      let content = '';
-      let calls: ToolCall[] = [];
-      let raw: ProviderRaw | undefined;
+      let reply: Reply;
       try {
-        for await (const chunk of provider.chat({
-          model: input.model,
-          messages: withNotes(fitted.messages, notes),
-          temperature: settings.temperature,
-          numCtx: env.numCtx,
-          signal,
-          tools: env.fallback ? undefined : toolSpecs(env.tools),
-          think: input.think,
-        })) {
-          if (chunk.type === 'content') {
-            content += chunk.text;
-            // Fallback mode: hold text back until we know which part is a tool call.
-            if (!env.fallback) send({ type: 'chat/delta', requestId, content: chunk.text });
-          } else if (chunk.type === 'thinking') {
-            send({ type: 'chat/delta', requestId, thinking: chunk.text });
-          } else if (chunk.type === 'tool_call') {
-            calls.push(chunk.call);
-          } else if (chunk.type === 'raw') {
-            raw = chunk.raw;
-          } else {
-            total.promptTokens = chunk.stats.promptTokens ?? total.promptTokens;
-            total.completionTokens = (total.completionTokens ?? 0) + (chunk.stats.completionTokens ?? 0);
-            total.totalMs = (total.totalMs ?? 0) + (chunk.stats.totalMs ?? 0);
-            total.tokensPerSecond = chunk.stats.tokensPerSecond ?? total.tokensPerSecond;
-          }
-        }
+        reply = await askModel(compacted);
       } catch (err) {
         if (err instanceof WebHandError && err.code === 'NO_TOOL_SUPPORT' && !env.fallback) {
           env.fallback = true;
@@ -401,33 +380,46 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
         }
         throw err;
       }
+      const { content, raw, json } = reply;
+      let { calls } = reply;
 
       let fallbackCalls = false;
       if (!calls.length) {
         const parsed = parseToolCalls(content, env.tools.map((t) => t.name));
         // Native models sometimes write the call as text: accept it when that's all they wrote.
-        if (parsed.calls.length && (env.fallback || parsed.text.length < 200)) {
+        if (parsed.calls.length && (json || parsed.text.length < 200)) {
           calls = parsed.calls.map((c, i) => ({ id: `fb-${step}-${i}`, name: c.name, arguments: c.arguments }));
           fallbackCalls = true;
-          if (env.fallback && parsed.text) send({ type: 'chat/delta', requestId, content: `${parsed.text}\n\n` });
-        } else if (env.fallback && parsed.attempted && parsed.error && !parseRetried) {
+          if (json && parsed.text) send({ type: 'chat/delta', requestId, content: `${parsed.text}\n\n` });
+        } else if (json && parsed.attempted && parsed.error && !parseRetried) {
           parseRetried = true;
           messages.push({ role: 'assistant', content, ...(raw ? { raw } : {}) });
           messages.push({ role: 'user', content: `Your tool call could not be used: ${parsed.error}\nReply again with exactly one \`\`\`json block like {"tool": "click", "args": {"ref": 12}}, or answer without a JSON block if you are done.` });
           continue;
         }
+        if (!calls.length && reply.cut && content.trim() && !parsed.attempted && continued < 3) {
+          // A long answer hit the reply limit: let the model finish it.
+          continued++;
+          partial += content;
+          if (json) send({ type: 'chat/delta', requestId, content });
+          messages.push({ role: 'assistant', content, ...(raw ? { raw } : {}) });
+          messages.push({ role: 'user', content: 'Your answer was cut off at the length limit. Continue exactly where it stopped. Do not repeat anything and do not comment on this.' });
+          continue;
+        }
         if (!calls.length) {
-          const said = parsed.text || content;
+          const tail = parsed.text || content;
+          const said = partial + tail;
+          partial = '';
           const problem = await unproven(said, false);
           if (problem && !claimReturned) {
             claimReturned = true;
             // Streamed text is already on screen: say at once that it isn't confirmed.
-            if (!env.fallback) send({ type: 'chat/delta', requestId, content: `\n\n*Not confirmed: ${problem}. Checking…*\n\n` });
+            if (!json) send({ type: 'chat/delta', requestId, content: `\n\n*Not confirmed: ${problem}. Checking…*\n\n` });
             messages.push({ role: 'assistant', content, ...(raw ? { raw } : {}) });
             messages.push({ role: 'user', content: claimFeedback(problem) });
             continue;
           }
-          if (env.fallback) send({ type: 'chat/delta', requestId, content: said });
+          if (json) send({ type: 'chat/delta', requestId, content: tail });
           if (acted && !nudged) {
             // Tasks end with done (it shows the verified result); nudge once, then accept text.
             nudged = true;
@@ -439,6 +431,12 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
           await finish({ answer: said, unconfirmed: problem !== null });
           return;
         }
+      }
+
+      partial = '';
+      if (json && !env.fallback && ++jsonRescues >= 2) {
+        env.fallback = true;
+        messages[0] = { role: 'system', content: systemPrompt(env, input.unattended) };
       }
 
       messages.push(fallbackCalls ? { role: 'assistant', content, ...(raw ? { raw } : {}) } : { role: 'assistant', content, toolCalls: calls, ...(raw ? { raw } : {}) });
@@ -502,13 +500,100 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     if (left.length) send({ type: 'task/tabs', requestId, open: left.map(({ title, url }) => ({ title, url })) });
   }
 
+  /**
+   * Ask for the next step. A reply that was cut off or isn't a valid tool call must not end
+   * the task, so it is asked for again: as it was, then with much less context and little
+   * thinking, then with tool calls written as plain JSON, which the server doesn't parse.
+   */
+  async function askModel(history: ChatMessage[]): Promise<Reply> {
+    const RETRIES = ['same request', 'less context, low thinking', 'tool calls as plain JSON'];
+    const attempts = env.fallback ? 3 : 4;
+    const requestIndex = state.requestIndex;
+    for (let attempt = 0; ; attempt++) {
+      if (signal.aborted) throw stoppedError();
+      const hard = attempt >= 2;
+      const json = env.fallback || attempt === 3;
+      const think = hard && input.think ? resolveThink(env.info, 'low') : input.think;
+      const tools = json ? undefined : toolSpecs(env.tools);
+      const reserve = replyTokens(input.think, budget.tokens);
+      const system: ChatMessage = json && !env.fallback ? { role: 'system', content: systemPrompt(env, input.unattended, true) } : (history[0] as ChatMessage);
+      const overhead = estimateRequest([], tools) + Math.ceil(notes.join('\n').length / CHARS_PER_TOKEN);
+      // Never send more than fits: the server would cut the prompt or the reply without saying so.
+      const fitted = fitToBudget([system, ...history.slice(1)], budget.tokens, summaries, { reserve, overhead, hard, ...(requestIndex !== undefined ? { requestIndex } : {}) });
+      trimmed = {
+        compactedToolResults: Math.max(trimmed.compactedToolResults, fitted.compactedToolResults),
+        droppedMessages: Math.max(trimmed.droppedMessages, fitted.droppedMessages),
+      };
+      const sent = withNotes(json && !env.fallback ? toTextCalls(fitted.messages) : fitted.messages, notes);
+      const room = budget.tokens - estimateRequest(sent, tools);
+      const reply: Reply = { content: '', calls: [], json, cut: false };
+      let failure: LPError | null = null;
+      try {
+        for await (const chunk of provider.chat({
+          model: input.model,
+          messages: sent,
+          temperature: settings.temperature,
+          numCtx: env.numCtx,
+          // The trimmed retry has room to spare: let the reply use it.
+          numPredict: hard ? Math.max(reserve, Math.min(reserve * 2, room)) : reserve,
+          signal,
+          tools,
+          think,
+        })) {
+          if (chunk.type === 'content') {
+            reply.content += chunk.text;
+            // JSON mode: hold text back until we know which part is a tool call.
+            if (!json) send({ type: 'chat/delta', requestId, content: chunk.text });
+          } else if (chunk.type === 'thinking') {
+            send({ type: 'chat/delta', requestId, thinking: chunk.text });
+          } else if (chunk.type === 'tool_call') {
+            reply.calls.push(chunk.call);
+          } else if (chunk.type === 'raw') {
+            reply.raw = chunk.raw;
+          } else {
+            reply.cut = chunk.cut === true;
+            total.promptTokens = chunk.stats.promptTokens ?? total.promptTokens;
+            total.completionTokens = (total.completionTokens ?? 0) + (chunk.stats.completionTokens ?? 0);
+            total.totalMs = (total.totalMs ?? 0) + (chunk.stats.totalMs ?? 0);
+            total.tokensPerSecond = chunk.stats.tokensPerSecond ?? total.tokensPerSecond;
+          }
+        }
+        // Cut off while still thinking, or in the middle of a call written as text.
+        if (reply.cut && !reply.calls.length) {
+          const parsed = parseToolCalls(reply.content, env.tools.map((t) => t.name));
+          if (!reply.content.trim() || (parsed.attempted && !parsed.calls.length)) {
+            failure = { code: 'BAD_TOOL_CALL', message: `The model used up its reply limit${reply.content.trim() ? ' in the middle of a tool call' : ' before it answered'}.`, detail: requestFacts(provider, { model: input.model, messages: sent, temperature: 0, numCtx: env.numCtx, numPredict: reserve, signal, ...(tools ? { tools } : {}) }) };
+          }
+        }
+      } catch (err) {
+        if (!(err instanceof WebHandError) || err.code !== 'BAD_TOOL_CALL') throw err;
+        failure = err.toJSON();
+      }
+      if (!failure) return reply;
+      if (attempt + 1 >= attempts) throw new WebHandError({ ...failure, message: `${failure.message} WebHand asked ${attempts} times, the last ones with less context.` });
+      send({
+        type: 'chat/tool',
+        requestId,
+        tool: {
+          id: `${requestId}:${state.step}:retry-${attempt + 1}`,
+          name: RETRY,
+          args: {},
+          status: 'done',
+          summary: 'Retried: model output was cut off',
+          note: `Retry ${attempt + 1} of ${attempts - 1}: ${RETRIES[attempt]}`,
+          content: [failure.message, failure.detail].filter(Boolean).join('\n'),
+        },
+      });
+    }
+  }
+
   async function finish(outcome: { answer?: string; unconfirmed?: boolean } = {}): Promise<void> {
     if (limits.loaded === undefined) {
       // The model was loaded by this request: record what Ollama actually allocated.
-      limits.loaded = await provider.loadedContext?.(input.model, AbortSignal.timeout(3000));
+      limits.loaded = (await provider.loaded?.(input.model, AbortSignal.timeout(3000)))?.contextLength;
       budget = effectiveContext(limits);
     }
-    const parts = [`setting ${limits.setting}`, limits.modelMax ? `model max ${limits.modelMax}` : 'model max unknown', limits.loaded ? `loaded ${limits.loaded}` : 'loaded unknown'];
+    const parts = [`${limits.auto ? 'auto' : 'setting'} ${limits.setting}`, limits.modelMax ? `model max ${limits.modelMax}` : 'model max unknown', limits.loaded ? `loaded ${limits.loaded}` : 'loaded unknown'];
     const trims = [
       trimmed.droppedMessages ? `dropped ${trimmed.droppedMessages} old messages` : '',
       trimmed.compactedToolResults ? `compacted ${trimmed.compactedToolResults} tool results` : '',
@@ -584,10 +669,15 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
         let text = '';
         for await (const chunk of provider.chat({
           model: input.model,
-          messages: [
-            { role: 'system', content: system },
-            { role: 'user', content: user },
-          ],
+          messages: fitToBudget(
+            [
+              { role: 'system', content: system },
+              { role: 'user', content: user },
+            ],
+            budget.tokens,
+            undefined,
+            { reserve: replyTokens(input.think, budget.tokens) },
+          ).messages,
           temperature: 0,
           numCtx: env.numCtx,
           signal,

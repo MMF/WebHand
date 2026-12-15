@@ -59,7 +59,7 @@ export async function openPanelFor(context: BrowserContext, worker: Worker, exte
 
 export async function useProvider(worker: Worker, baseUrl: string, model: string, extra: Record<string, unknown> = {}): Promise<void> {
   await worker.evaluate(
-    ({ baseUrl, model, extra }) => chrome.storage.local.set({ settings: { provider: { type: 'ollama', baseUrl, apiKey: '' }, defaultModel: model, ...extra } }),
+    ({ baseUrl, model, extra }) => chrome.storage.local.set({ settings: { provider: { type: 'ollama', baseUrl, apiKey: '' }, defaultModel: model, autoModelTest: false, ...extra } }),
     { baseUrl, model, extra },
   );
 }

@@ -1,5 +1,6 @@
 import type { HelpTopic, LPError } from './errors';
-import type { ProviderConfig } from './settings';
+import type { ModelStatus } from '../agent/autoContext';
+import type { ProviderConfig, Settings } from './settings';
 import type { ChatStats, ModelInfo } from '../providers/types';
 import type { TurnInput } from '../agent/loop';
 import type { ApprovalDecision, PageContextView, ToolCallView, UploadedFile } from './chat';
@@ -48,6 +49,11 @@ export interface RpcMap {
   /** `provider` lets the settings page test settings before saving them. */
   'models/list': { req: { provider?: ProviderConfig }; res: ModelInfo[] };
   'models/describe': { req: { provider?: ProviderConfig; model: string }; res: ModelInfo };
+  /** Context window and runner of a model, with the saved settings. */
+  'models/status': { req: { model: string }; res: ModelStatus };
+  /** Start the model test of settings.defaultModel; progress goes to shared/modelTests. */
+  'models/test': { req: { settings: Settings }; res: true };
+  'models/stopTest': { req: object; res: true };
 }
 
 export type RpcType = keyof RpcMap;
@@ -73,7 +79,7 @@ export function isRpcRequest(msg: unknown): msg is RpcRequest {
     typeof msg === 'object' &&
     msg !== null &&
     'type' in msg &&
-    (msg.type === 'models/list' || msg.type === 'models/describe')
+    ['models/list', 'models/describe', 'models/status', 'models/test', 'models/stopTest'].includes(String(msg.type))
   );
 }
 

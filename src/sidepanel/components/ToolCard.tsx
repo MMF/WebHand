@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import type { ApprovalDecision, ToolCallView, UploadedFile } from '../../shared/chat';
+import { RETRY, type ApprovalDecision, type ToolCallView, type UploadedFile } from '../../shared/chat';
 
 export interface ToolHandlers {
   onAnswer: (id: string, d: ApprovalDecision, file?: UploadedFile) => void;
@@ -174,7 +174,8 @@ function ResultCard({ final, footer }: { final: NonNullable<ToolCallView['final'
 }
 
 export function ToolCard({ tool, onAnswer, onUserAnswer, footer }: { tool: ToolCallView; footer?: ReactNode } & Pick<ToolHandlers, 'onAnswer' | 'onUserAnswer'>) {
-  const st = STATUS[tool.status];
+  const retry = tool.name === RETRY;
+  const st = retry ? { icon: '↻', color: 'text-amber-600', label: 'retried' } : STATUS[tool.status];
   if (tool.final) return <ResultCard final={tool.final} footer={footer} />;
   return (
     <div data-testid="tool-card" data-status={tool.status} data-tool={tool.name}>
@@ -183,7 +184,7 @@ export function ToolCard({ tool, onAnswer, onUserAnswer, footer }: { tool: ToolC
           <span className={`font-mono ${st.color}`} title={st.label}>
             {st.icon}
           </span>
-          <span className="font-mono font-medium">{tool.name}</span>
+          {!retry && <span className="font-mono font-medium">{tool.name}</span>}
           <span className="min-w-0 flex-1 truncate font-mono text-zinc-500">{tool.summary ?? argsText(tool.args)}</span>
           {tool.status !== 'done' && tool.status !== 'running' && <span className="shrink-0 text-[10px] text-zinc-500 uppercase">{st.label}</span>}
           {tool.thumb && <img src={tool.thumb} alt="" className="h-6 rounded border border-zinc-200 dark:border-zinc-700" />}

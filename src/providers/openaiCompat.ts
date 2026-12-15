@@ -1,7 +1,7 @@
 import { WebHandError } from '../shared/errors';
 import { arr, isRecord, num, str } from '../shared/guards';
 import { normalizeBaseUrl, type ProviderConfig } from '../shared/settings';
-import { badResponse, request } from './http';
+import { badResponse, badToolCall, isBadOutput, request } from './http';
 import { readSse } from './streams';
 import type { Capability, ChatChunk, ChatMessage, ChatRequest, ModelInfo, Provider, ToolCall } from './types';
 
@@ -84,6 +84,7 @@ export class OpenAICompatProvider implements Provider {
     const pending = new Map<number, { id: string; name: string; args: string }>();
     let promptTokens: number | undefined;
     let completionTokens: number | undefined;
+    let cut = false;
     for await (const payload of readSse(res.body, req.signal)) {
       let json: unknown;
       try {
@@ -94,7 +95,7 @@ export class OpenAICompatProvider implements Provider {
       if (!isRecord(json)) continue;
       if (isRecord(json.error)) {
         throw new WebHandError({
-          code: 'HTTP_ERROR',
+          code: isBadOutput(str(json.error.message) ?? '') ? 'BAD_TOOL_CALL' : 'HTTP_ERROR',
           message: `Model server: ${str(json.error.message) ?? 'unknown error'}`,
         });
       }
@@ -103,6 +104,7 @@ export class OpenAICompatProvider implements Provider {
         completionTokens = num(json.usage.completion_tokens);
       }
       const choice = arr(json.choices).find(isRecord);
+      if (choice?.finish_reason === 'length') cut = true;
       const delta = choice && isRecord(choice.delta) ? choice.delta : undefined;
       if (!delta) continue;
       // llama.cpp / vLLM / LM Studio expose reasoning under one of these names.
@@ -126,6 +128,7 @@ export class OpenAICompatProvider implements Provider {
     const totalMs = Date.now() - started;
     yield {
       type: 'done',
+      ...(cut ? { cut } : {}),
       stats: {
         promptTokens,
         completionTokens,
@@ -187,7 +190,7 @@ function finishCall(c: { id: string; name: string; args: string }, index: number
   try {
     parsed = c.args ? JSON.parse(c.args) : {};
   } catch {
-    /* malformed: the loop reports missing args back to the model */
+    throw badToolCall(c.name, c.args);
   }
   return { id: c.id || `call_${index + 1}`, name: c.name, arguments: isRecord(parsed) ? parsed : {} };
 }

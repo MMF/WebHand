@@ -5,6 +5,7 @@
  * notification says how it went.
  */
 import { runTurn, type TurnInput } from '../agent/loop';
+import { stopModelTest } from './modelTester';
 import type { UIMessage } from '../shared/chat';
 import { applyWorkerEvent } from '../shared/chatReducer';
 import { toLPError } from '../shared/errors';
@@ -57,6 +58,7 @@ export async function runSchedule(id: string): Promise<void> {
   const s = (await getSchedules()).find((x) => x.id === id);
   if (!s || running.has(id)) return;
   running.add(id);
+  stopModelTest();
   // Keep the service worker alive while the model works (extension API calls reset its idle timer).
   const keepAlive = setInterval(() => void chrome.runtime.getPlatformInfo(), 20_000);
   let tabId: number | undefined;

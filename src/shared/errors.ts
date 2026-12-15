@@ -11,12 +11,13 @@ export type LPErrorCode =
   | 'NO_TAB'
   | 'STALE_REF' // element ref from an older snapshot / page
   | 'HTTP_ERROR'
+  | 'BAD_TOOL_CALL' // the model's output was cut off or wasn't a valid tool call (the agent retries)
   | 'BAD_RESPONSE'
   | 'ABORTED'
   | 'UNKNOWN';
 
 /** Section of the settings page that explains how to fix the error. */
-export type HelpTopic = 'setup-cors' | 'setup-ollama' | 'provider';
+export type HelpTopic = 'setup-cors' | 'setup-ollama' | 'provider' | 'models';
 
 export interface LPError {
   code: LPErrorCode;

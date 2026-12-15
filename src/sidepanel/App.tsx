@@ -12,15 +12,30 @@ import { useRecordingState } from './hooks/useRecordingState';
 import { useShortcuts } from './hooks/useShortcuts';
 import { ErrorCallout } from '../ui/ErrorCallout';
 import { Composer } from './components/Composer';
+import { CommunityNotice } from './components/CommunityNotice';
 import { Header } from './components/Header';
 import { MessageView } from './components/MessageView';
 import { useChat } from './hooks/useChat';
 import { useModels } from './hooks/useModels';
+import { useModelStatus } from './hooks/useModelStatus';
 import { useTargetTab } from './hooks/useTargetTab';
 import { useSiteMode } from './hooks/useSiteMode';
 import { useThinkPerModel } from './hooks/useThinkPerModel';
+import type { ModelStatus } from '../agent/autoContext';
 import { resolveThink, thinkOptions } from '../providers/think';
 import { acceptsImages } from '../agent/vision';
+
+/** Header tooltip: what runs the model, and with how much context. */
+function statusText(model: string, s: ModelStatus | null): string {
+  if (!model || !s) return model;
+  const n = (x: number) => x.toLocaleString('en-US');
+  return [
+    model,
+    ...(s.runner ? [`Runner: ${s.runner}`] : []),
+    s.loaded ? `Context loaded: ${n(s.loaded)} tokens` : `Context: ${n(s.numCtx)} tokens${s.runner ? ' (model not loaded yet)' : ''}`,
+    ...(s.loaded && s.loaded !== s.numCtx ? [`Next request asks for ${n(s.numCtx)}${s.auto ? ' (Auto)' : ''}`] : []),
+  ].join('\n');
+}
 
 export function App() {
   const { settings, models, info, error, loading, refresh, selectModel } = useModels();
@@ -46,6 +61,7 @@ export function App() {
   const think = info && settings ? resolveThink(info, modelThink ?? settings.thinkLevel) : undefined;
   // The model sees images itself, or a separate vision model describes them (dual-model mode).
   const vision = settings ? acceptsImages(model, info ?? undefined, settings) || Boolean(settings.visionModel && settings.visionModel !== model) : false;
+  const { status, refresh: refreshStatus } = useModelStatus(settings, busy);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
@@ -105,6 +121,8 @@ export function App() {
         models={models}
         model={model}
         loading={loading}
+        modelTitle={statusText(model, status)}
+        onModelHover={refreshStatus}
         onModel={selectModel}
         onRefresh={() => void refresh()}
         onNewChat={() => {
@@ -115,6 +133,7 @@ export function App() {
         site={site.host ? { host: site.host, mode: site.mode } : null}
         onSiteMode={site.setMode}
       />
+      <CommunityNotice model={model} />
       {interrupted && !busy && (
         <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-xs dark:border-amber-900 dark:bg-amber-950/40" data-testid="interrupted">
           <span className="min-w-0 flex-1">
@@ -193,6 +212,7 @@ export function App() {
         onSend={(text, screenshot) => void sendText(text, screenshot)}
         onStop={stop}
         shortcuts={shortcuts}
+        numCtx={status?.numCtx}
         mode={mode}
         onMode={setMode}
         recording={recording}

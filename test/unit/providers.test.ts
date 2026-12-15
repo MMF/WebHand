@@ -191,16 +191,16 @@ describe('tool calling', () => {
   });
 });
 
-describe('loadedContext (/api/ps)', () => {
+describe('loaded (/api/ps)', () => {
   const p = new OllamaProvider({ type: 'ollama', baseUrl: 'http://localhost:11434', apiKey: '' });
   it('reads context_length of the loaded model, matching :latest-less names', async () => {
-    mockFetch(Response.json({ models: [{ name: 'other:7b', model: 'other:7b', context_length: 4096 }, { name: 'qwen4:35b-a3b-nvfp4', model: 'qwen4:35b-a3b-nvfp4', context_length: 65536 }] }));
-    expect(await p.loadedContext('qwen4:35b-a3b-nvfp4')).toBe(65536);
+    mockFetch(Response.json({ models: [{ name: 'other:7b', model: 'other:7b', context_length: 4096 }, { name: 'qwen4:35b-a3b-nvfp4', model: 'qwen4:35b-a3b-nvfp4', context_length: 65536, runner: 'mlx' }] }));
+    expect(await p.loaded('qwen4:35b-a3b-nvfp4')).toEqual({ contextLength: 65536, runner: 'mlx' });
   });
   it('is undefined when the model is not loaded or the server is old', async () => {
     mockFetch(Response.json({ models: [] }));
-    expect(await p.loadedContext('brand-new-model:1b')).toBeUndefined();
+    expect(await p.loaded('brand-new-model:1b')).toBeUndefined();
     mockFetch(new Response('', { status: 404 }));
-    expect(await p.loadedContext('x')).toBeUndefined();
+    expect(await p.loaded('x')).toBeUndefined();
   });
 });

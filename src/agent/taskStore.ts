@@ -11,6 +11,8 @@ export interface TaskState {
   requestId: string;
   input: TurnInput;
   messages: ChatMessage[];
+  /** Where the user's request is in `messages`: trimming keeps it. */
+  requestIndex?: number;
   step: number;
   tabId: number | null;
   /** What tool results have proved so far (claimGuard). */

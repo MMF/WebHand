@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { LOW_CONTEXT } from '../../agent/autoContext';
+import { openOptions } from '../../shared/messages';
 import { looksLikeAction, wantsScreenshot } from '../../agent/intent';
 import { thinkLabel, type ThinkValue } from '../../providers/think';
 import type { TabView } from '../hooks/useTargetTab';
@@ -21,6 +23,8 @@ interface Props {
   onStop: () => void;
   /** "/" shortcuts for autocomplete. */
   shortcuts: readonly Shortcut[];
+  /** Context window the next request asks for, once known. */
+  numCtx: number | undefined;
   /** act = the agent may act; ask = Page Q&A, read-only. */
   mode: 'act' | 'ask';
   onMode: (m: 'act' | 'ask') => void;
@@ -46,7 +50,7 @@ function CameraIcon() {
 
 export function Composer(props: Props) {
   const { busy, disabled, tab, pinned, onTogglePin, vision, thinkOptions, think, onThink, onSend, onStop } = props;
-  const { shortcuts, mode, onMode, recording, onRecord, onStopRecording, attachments, onClearAttachments, incoming } = props;
+  const { numCtx, shortcuts, mode, onMode, recording, onRecord, onStopRecording, attachments, onClearAttachments, incoming } = props;
   const [text, setText] = useState('');
   const [pick, setPick] = useState(0);
   const options = suggest(text, shortcuts);
@@ -89,6 +93,7 @@ export function Composer(props: Props) {
   };
 
   const slowThinking = (think === 'high' || think === 'xhigh' || think === 'max' || think === true) && looksLikeAction(text);
+  const lowContext = numCtx !== undefined && numCtx < LOW_CONTEXT && mode === 'act' && (busy || looksLikeAction(text));
   let host = '';
   try {
     host = tab?.url ? new URL(tab.url).host : '';
@@ -120,6 +125,14 @@ export function Composer(props: Props) {
       {slowThinking && (
         <div className="mb-1.5 px-1 text-[11px] text-amber-700 dark:text-amber-400" data-testid="think-hint">
           {thinkLabel(think ?? 'high')} is slow for multi-step actions; Low recommended.
+        </div>
+      )}
+      {lowContext && (
+        <div className="mb-1.5 px-1 text-[11px] text-amber-700 dark:text-amber-400" data-testid="context-hint">
+          Context is {Math.round(numCtx / 1024)}K. Long tasks may fail.{' '}
+          <button type="button" className="font-medium underline" onClick={() => openOptions('models')}>
+            Open settings
+          </button>
         </div>
       )}
       {recording && (

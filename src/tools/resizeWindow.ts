@@ -1,3 +1,4 @@
+import { SNAPSHOT_MAX_CHARS } from '../agent/contextBudget';
 import { defineTool } from './types';
 
 const PRESETS = {
@@ -48,7 +49,7 @@ export default defineTool({
         awaitPromise: true,
       })
       .catch(() => {});
-    const snap = await ctx.page.snapshot({ filter: 'all', maxChars: ctx.settings.pageContextChars });
+    const snap = await ctx.page.snapshot({ filter: 'all', maxChars: Math.min(ctx.settings.pageContextChars, SNAPSHOT_MAX_CHARS), compact: true });
     const size = p ? `${p.width}×${p.height}${p.mobile ? ' (mobile, touch)' : ''}` : 'the normal window size';
     return {
       ok: true,

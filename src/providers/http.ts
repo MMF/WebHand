@@ -96,7 +96,19 @@ export function httpError(config: ProviderConfig, status: number, body: string):
   if (status === 429) {
     return { code: 'HTTP_ERROR', message: `${providerName(config)} is rate-limiting requests (HTTP 429), or the account is out of credit.`, detail };
   }
-  return { code: 'HTTP_ERROR', message: `${providerName(config)} returned an error (HTTP ${status})${text ? `: ${text.slice(0, 200)}` : '.'}`, detail };
+  return { code: status === 500 && isBadOutput(text) ? 'BAD_TOOL_CALL' : 'HTTP_ERROR', message: `${providerName(config)} returned an error (HTTP ${status})${text ? `: ${text.slice(0, 200)}` : '.'}`, detail };
+}
+
+/**
+ * The server could not parse what the model wrote, typically a tool call cut off midway
+ * ("invalid tool call arguments … unexpected end of JSON input"). Asking again usually works.
+ */
+export function isBadOutput(text: string): boolean {
+  return /tool[ _-]?call|\bjson\b/i.test(text);
+}
+
+export function badToolCall(name: string, args: string): WebHandError {
+  return new WebHandError({ code: 'BAD_TOOL_CALL', message: `The model's "${name}" call was cut off or is not valid JSON.`, detail: `arguments: ${args.slice(-200)}` });
 }
 
 export function badResponse(what: string): WebHandError {
