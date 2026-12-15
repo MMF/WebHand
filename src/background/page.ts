@@ -1,7 +1,8 @@
 import { LocalPilotError } from '../shared/errors';
-import type { ContentRequest, ContentResponse, PageSnapshot, PageText, Rect, SnapshotOptions } from '../shared/pageProtocol';
+import type { ContentRequest, ContentResponse, PageSnapshot, PageText, Rect, ScrollPos, SnapshotOptions } from '../shared/pageProtocol';
 import type { PageDriver, ScreenshotOptions, ScreenshotResult } from '../tools/types';
 import { withDebugger } from './cdp';
+import { clampToViewport, getShotMapping, imageBoxToPage, mappingFor, setShotMapping, toDeviceCrop, type Box } from './coords';
 import { blobFromDataUrl, bytesFromBase64, encodeJpeg } from './images';
 
 const RESTRICTED = [
@@ -122,13 +123,17 @@ export function createPageDriver(tabId: number, opts: { maxWidth: number }): Pag
     },
     async screenshot(o: ScreenshotOptions): Promise<ScreenshotResult> {
       let note: string | undefined;
+      const coordsNote = (img: { width: number; height: number }) =>
+        `Coordinates: x/y you pass to click, drag or zoom are pixels in this ${img.width}×${img.height} image.`;
       if (o.fullPage) {
         try {
+          let page: Box = { x: 0, y: 0, width: 0, height: 0 };
           const blob = await withDebugger(tabId, async (cdp) => {
             const m = await cdp<{ cssContentSize: { width: number; height: number } }>('Page.getLayoutMetrics');
             const width = Math.ceil(m.cssContentSize.width);
             const height = Math.min(Math.ceil(m.cssContentSize.height), 12_000);
             if (m.cssContentSize.height > height) note = `Page is very tall; captured the top ${height}px.`;
+            page = { x: 0, y: 0, width, height };
             const shot = await cdp<{ data: string }>('Page.captureScreenshot', {
               format: 'png',
               captureBeyondViewport: true,
@@ -136,25 +141,31 @@ export function createPageDriver(tabId: number, opts: { maxWidth: number }): Pag
             });
             return new Blob([bytesFromBase64(shot.data)], { type: 'image/png' });
           });
-          return { image: await encodeJpeg(blob, opts.maxWidth), thumb: await encodeJpeg(blob, THUMB_WIDTH, 0.7), note, area: 'full page' };
+          const image = await encodeJpeg(blob, opts.maxWidth);
+          setShotMapping(tabId, mappingFor(page, image.width, image.height));
+          return { image, thumb: await encodeJpeg(blob, THUMB_WIDTH, 0.7), note: [note, coordsNote(image)].filter(Boolean).join(' '), area: 'full page' };
         } catch (err) {
           if (!(err instanceof LocalPilotError) || err.code !== 'DEBUGGER_REFUSED') throw err;
           note = `${err.message} Captured the visible area instead.`;
         }
       }
 
-      let crop: { x: number; y: number; width: number; height: number } | undefined;
-      if (o.ref !== undefined) {
+      // The part of the viewport to keep, in viewport CSS px (undefined = all of it).
+      let vbox: Box | undefined;
+      if (o.region) {
+        // Region is in the latest image's pixels (or viewport CSS px if there is none).
+        const m = getShotMapping(tabId);
+        const pos0 = await send<ScrollPos>({ type: 'page/scrollPos' });
+        const pageBox = m ? imageBoxToPage(m, o.region) : { ...o.region, x: o.region.x + pos0.x, y: o.region.y + pos0.y };
+        vbox = await send<Box>({ type: 'page/toViewport', rect: pageBox });
+      } else if (o.ref !== undefined) {
         const r = await send<{ rect: Rect; dpr: number }>({ type: 'page/rect', ref: o.ref });
         const pad = 8;
-        crop = {
-          x: (r.rect.x - pad) * r.dpr,
-          y: (r.rect.y - pad) * r.dpr,
-          width: (r.rect.width + pad * 2) * r.dpr,
-          height: (r.rect.height + pad * 2) * r.dpr,
-        };
+        vbox = { x: r.rect.x - pad, y: r.rect.y - pad, width: r.rect.width + pad * 2, height: r.rect.height + pad * 2 };
         await new Promise((res) => setTimeout(res, 120)); // let the scroll settle
       }
+      const pos = await send<ScrollPos>({ type: 'page/scrollPos' });
+      if (vbox) vbox = clampToViewport(vbox, pos.width, pos.height);
       if (o.marks) await send({ type: 'page/marks', show: true });
       let blob: Blob;
       try {
@@ -162,20 +173,19 @@ export function createPageDriver(tabId: number, opts: { maxWidth: number }): Pag
       } finally {
         if (o.marks) await send({ type: 'page/marks', show: false }).catch(() => {});
       }
-      if (o.region) {
-        // Device pixels per CSS px, from the capture itself.
-        const bmp = await createImageBitmap(blob);
-        const t = await tab();
-        const dpr = t.width ? bmp.width / t.width : 1;
-        bmp.close();
-        crop = { x: o.region.x * dpr, y: o.region.y * dpr, width: o.region.width * dpr, height: o.region.height * dpr };
-      }
+      const bmp = await createImageBitmap(blob);
+      const bitmapWidth = bmp.width;
+      bmp.close();
+      const crop = vbox ? toDeviceCrop(vbox, pos.width, bitmapWidth) : undefined;
       // Zoom keeps native resolution (capped), so small text stays legible.
       const maxWidth = o.fullRes && crop ? Math.min(Math.ceil(crop.width), 2048) : opts.maxWidth;
+      const image = await encodeJpeg(blob, maxWidth, o.fullRes ? 0.9 : 0.75, crop);
+      const shown = vbox ?? { x: 0, y: 0, width: pos.width, height: pos.height };
+      setShotMapping(tabId, mappingFor({ ...shown, x: shown.x + pos.x, y: shown.y + pos.y }, image.width, image.height));
       return {
-        image: await encodeJpeg(blob, maxWidth, o.fullRes ? 0.9 : 0.75, crop),
+        image,
         thumb: await encodeJpeg(blob, THUMB_WIDTH, 0.7, crop),
-        note,
+        note: [note, coordsNote(image)].filter(Boolean).join(' '),
         area: o.region ? 'region' : o.ref !== undefined ? `element [${o.ref}]` : 'visible area',
       };
     },

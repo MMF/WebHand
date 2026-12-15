@@ -1,10 +1,11 @@
 import { createProvider } from '../providers';
 import type { ThinkValue } from '../providers/think';
 import type { ChatMessage, ChatStats, ModelInfo, Provider, ToolCall } from '../providers/types';
-import { createActionDriver, type ActionDriver } from '../background/actions';
-import { markAgentTab } from '../background/agentMarker';
+import { AgentTabSet } from './agentTabs';
+import { CreationGuard } from './creationGuard';
+import { CURSOR_MS } from '../shared/settings';
 import { waitForApproval } from '../background/approvals';
-import { activeTab, createPageDriver, isRestrictedUrl } from '../background/page';
+import { activeTab, isRestrictedUrl } from '../background/page';
 import { toDataUrl } from '../background/images';
 import type { ApprovalPrompt, PageContextView, ToolCallView } from '../shared/chat';
 import { LocalPilotError, toLPError, type LPError } from '../shared/errors';
@@ -116,14 +117,13 @@ interface Env {
   vision: boolean;
   /** Native tool calling, or JSON-in-text fallback. */
   fallback: boolean;
-  tabId: number | null;
-  page: PageDriver | null;
-  act: ActionDriver | null;
+  /** The agent's tabs (null when there is no web tab to work with). */
+  tabs: AgentTabSet | null;
   limits: ContextLimits;
   numCtx: number;
 }
 
-async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSignal): Promise<Env> {
+async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSignal, knownTabs: number[] = []): Promise<Env> {
   const settings = await getSettings();
   const provider = createProvider(settings.provider);
   const info = await modelInfo(provider, input.model);
@@ -140,16 +140,21 @@ async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSi
     vision: info.capabilities?.includes('vision') ?? false,
     // Known capabilities without "tools" → JSON fallback. Unknown → try native, fall back if refused.
     fallback: Boolean(info.capabilities && !info.capabilities.includes('tools')),
-    tabId,
-    page: tabId !== null ? createPageDriver(tabId, { maxWidth: settings.screenshotMaxWidth }) : null,
-    act: tabId !== null ? createActionDriver(tabId, { outlineChars, signal }) : null,
+    tabs:
+      tabId !== null
+        ? new AgentTabSet(
+            tabId,
+            { maxWidth: settings.screenshotMaxWidth, driver: { outlineChars, signal, cursor: { enabled: settings.showCursor, ms: CURSOR_MS[settings.cursorSpeed] } } },
+            knownTabs,
+          )
+        : null,
     limits,
     numCtx: requestNumCtx(limits),
   };
 }
 
 function systemPrompt(env: Env): string {
-  const base = buildSystemPrompt({ tools: TOOLS, vision: env.vision, canAct: env.tabId !== null });
+  const base = buildSystemPrompt({ tools: TOOLS, vision: env.vision, canAct: env.tabs !== null });
   return env.fallback ? `${base}\n\n${fallbackInstructions(TOOLS.map((t) => ({ name: t.name, description: t.description, schema: t.schema })))}` : base;
 }
 
@@ -165,7 +170,7 @@ export async function runTurn(input: TurnInput, signal: AbortSignal, send: Send)
   const tab = await resolveTab(input);
   const env = await createEnv(input, tab?.id ?? null, signal);
   const budget = effectiveContext(env.limits);
-  const ctxInfo = await gatherContext(env.page, tab, env.settings, input.screenshot && env.vision, pageCharsFor(budget.tokens, env.settings.pageContextChars));
+  const ctxInfo = await gatherContext(env.tabs?.drv().page ?? null, tab, env.settings, input.screenshot && env.vision, pageCharsFor(budget.tokens, env.settings.pageContextChars));
   if (tab) send({ type: 'chat/context', requestId, context: ctxInfo.view });
 
   const state: TaskState = {
@@ -181,7 +186,8 @@ export async function runTurn(input: TurnInput, signal: AbortSignal, send: Send)
       },
     ],
     step: 0,
-    tabId: env.tabId,
+    tabId: env.tabs?.current ?? null,
+    agentTabs: env.tabs?.ids ?? [],
     pageStateIds: [],
     summaries: [],
     status: 'running',
@@ -196,7 +202,7 @@ export async function resumeTask(state: TaskState, signal: AbortSignal, send: Se
     const t = await chrome.tabs.get(state.tabId).catch(() => null);
     if (!t) throw new LocalPilotError({ code: 'NO_TAB', message: 'The tab this task was working in has been closed, so it cannot resume.' });
   }
-  const env = await createEnv(state.input, state.tabId, signal);
+  const env = await createEnv(state.input, state.tabId, signal, state.agentTabs ?? []);
   state.messages[0] = { role: 'system', content: systemPrompt(env) };
   state.messages.push({
     role: 'user',
@@ -226,14 +232,23 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
   let nudged = false;
   /** Action tools ran in this turn: then the task should end with done. */
   let acted = false;
-  let controlling = false;
-  /** "Allow for this task" (non-sensitive changes in Ask mode). */
-  let allowChanges = false;
-  /** A sensitive approval also covers its own confirmation dialog for a few actions. */
+  /** "Allow similar actions on this site for this task": tool|reason|site keys. */
+  const allowSimilar = new Set<string>();
+  /** A sensitive approval also covers the confirmation dialog that follows it (next action only). */
   let grant: Grant | null = null;
+  const creations = new CreationGuard();
 
   const persist = () =>
-    taskStore.save({ requestId, input, messages, step: state.step, tabId: env.tabId, pageStateIds: state.pageStateIds, summaries: [...summaries] });
+    taskStore.save({
+      requestId,
+      input,
+      messages,
+      step: state.step,
+      tabId: env.tabs?.current ?? null,
+      agentTabs: env.tabs?.ids ?? [],
+      pageStateIds: state.pageStateIds,
+      summaries: [...summaries],
+    });
 
   try {
     await persist();
@@ -374,11 +389,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     if (signal.aborted || (err instanceof LocalPilotError && err.code === 'ABORTED')) await taskStore.clear(requestId);
     throw err;
   } finally {
-    if (env.tabId !== null) {
-      if (controlling) await markAgentTab(env.tabId, false);
-      await env.page?.clearHighlight().catch(() => {});
-    }
-    await env.act?.dispose().catch(() => {});
+    await env.tabs?.dispose();
   }
 
   async function finish(): Promise<void> {
@@ -409,14 +420,17 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     if (!tool) return fail({ code: 'UNKNOWN', message: `Unknown tool "${call.name}". Available: ${TOOLS.map((t) => t.name).join(', ')}.` });
     const args = validateArgs(tool.schema, call.arguments);
     if (!args.ok) return fail({ code: 'UNKNOWN', message: `Invalid arguments for ${call.name}: ${args.errors.join('; ')}` });
-    if (!env.page || !env.act || env.tabId === null) return fail({ code: 'NO_TAB', message: 'There is no tab to work with.' });
+    const tabs = env.tabs;
+    if (!tabs) return fail({ code: 'NO_TAB', message: 'There is no tab to work with.' });
+    const { page, act } = tabs.drv();
 
     const ctx: ToolContext = {
-      tabId: env.tabId,
+      tabId: tabs.current,
       signal,
       settings,
-      page: env.page,
-      act: env.act,
+      page,
+      act,
+      tabs,
       vision: env.vision,
       async askUser(question, options) {
         const q = { id: viewId, question, ...(options?.length ? { options } : {}) };
@@ -431,7 +445,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     };
     const isAction = ACTION_TOOLS.includes(tool);
     if (isAction) acted = true;
-    const tab = await env.page.getTab().catch(() => null);
+    const tab = await page.getTab().catch(() => null);
     const site = siteKey(tab?.url) ?? '';
     const mode = await getSiteMode(tab?.url);
     if (mode === 'blocked' && tool.name !== 'navigate') {
@@ -442,11 +456,14 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     const loopMsg = loops.check(loopKey);
     if (loopMsg) return fail({ code: 'UNKNOWN', message: loopMsg }, 'error', 'Blocked by loop detection');
 
+    // Don't create the same thing twice: the first attempt usually worked.
+    const kind = tool.creation ? await tool.creation(args.value, ctx).catch(() => null) : null;
+    const reasonArg = typeof args.value.reason === 'string' ? args.value.reason : undefined;
+    const dupMsg = creations.check(kind, reasonArg);
+    if (dupMsg) return fail({ code: 'UNKNOWN', message: dupMsg }, 'error', 'Blocked: would repeat a create action');
+
     send({ type: 'chat/tool', requestId, tool: view });
-    if (isAction && !controlling) {
-      controlling = true;
-      await markAgentTab(env.tabId, true);
-    }
+    if (isAction) await tabs.mark();
 
     // ── Approval ──
     let note: string | undefined;
@@ -459,9 +476,12 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     if (isAction && grant) grant.remaining--;
     if (grant && grant.remaining < 0) grant = null;
     if (req) {
+      const similarKey = `${tool.name}|${req.reason}|${site}`;
       const covered = grant !== null && grant.site === site && req.dialog !== undefined && (req.level === 'change' || req.reason === grant.category);
-      const needed = !covered && (req.level === 'sensitive' || (mode === 'ask' && !allowChanges));
+      const allowed = req.level === 'change' && allowSimilar.has(similarKey);
+      const needed = !covered && (req.level === 'sensitive' || (mode === 'ask' && !allowed));
       if (covered) note = `Covered by your approval of: ${grant?.summary}`;
+      else if (allowed && mode === 'ask') note = `Allowed: you allowed similar actions on ${site} for this task`;
       if (needed) {
         const approval: ApprovalPrompt = {
           id: viewId,
@@ -473,19 +493,20 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
           ...(req.needsFile ? { needsFile: req.needsFile } : {}),
         };
         send({ type: 'chat/tool', requestId, tool: { ...view, status: 'awaiting-approval', approval } });
-        if (req.targetRef !== undefined) await env.page.highlight([req.targetRef], 'Waiting for your approval', 0).catch(() => {});
+        if (req.targetRef !== undefined) await page.highlight([req.targetRef], 'Waiting for your approval', 0).catch(() => {});
         const { decision, file } = await waitForApproval(viewId, signal);
         if (file) ctx.approvedFile = file;
-        await env.page.clearHighlight().catch(() => {});
+        await page.clearHighlight().catch(() => {});
         if (signal.aborted) return fail({ code: 'ABORTED', message: 'Stopped.' }, 'stopped', 'Stopped while waiting for approval: not run.');
         if (decision === 'deny') {
           const error: LPError = { code: 'UNKNOWN', message: `The user DENIED this action (${req.summary}). It was not done. Do not retry it or work around it; ask the user what they want instead.` };
           send({ type: 'chat/tool', requestId, tool: { ...view, status: 'denied', approval, error } });
           return { ok: false, error };
         }
-        if (decision === 'approve-task') allowChanges = true;
-        if (req.level === 'sensitive') grant = { category: req.reason, site, summary: req.summary, remaining: 3 };
-        note = decision === 'approve-task' ? `Approved; changes on ${site} allowed for this task` : 'Approved by you';
+        // Default scope: this one action. The wider scope is the explicit second button.
+        if (decision === 'approve-task' && req.level === 'change') allowSimilar.add(similarKey);
+        if (req.level === 'sensitive') grant = { category: req.reason, site, summary: req.summary, remaining: 1 };
+        note = decision === 'approve-task' && req.level === 'change' ? `Approved; similar actions on ${site} allowed for this task` : 'Approved by you (this action only)';
         send({ type: 'chat/tool', requestId, tool: { ...view, note } });
       }
     }
@@ -504,6 +525,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
       result = { ok: false, error: e };
     }
     loops.record(loopKey, result.ok ? result.changed : false);
+    if (result.ok) creations.record(kind, result.evidence);
     if (!result.ok) return fail(result.error, 'error', note);
     send({
       type: 'chat/tool',

@@ -26,21 +26,71 @@ function ensureLayer(): HTMLElement {
     #gl{position:fixed;top:6px;right:8px;font:600 11px/1.4 system-ui,sans-serif;background:#4f46e5;color:#fff;padding:2px 8px;border-radius:9px}
     @keyframes p{50%{box-shadow:inset 0 0 0 3px rgba(79,70,229,.55),inset 0 0 14px 3px rgba(79,70,229,.2)}}
     @media (prefers-reduced-motion:reduce){#g{animation:none}}
-  </style><div id="g"><span id="gl">LocalPilot is working · Alt+Shift+S to stop</span></div><div id="l"></div>`;
+    #c{position:fixed;left:0;top:0;width:22px;height:22px;display:none;transition-property:transform;transition-timing-function:cubic-bezier(.3,.7,.3,1);filter:drop-shadow(0 1px 2px rgba(0,0,0,.45));will-change:transform}
+    #c.on{display:block}
+    .rip{position:fixed;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;border:2px solid #4f46e5;background:rgba(79,70,229,.18);animation:r .45s ease-out forwards}
+    @keyframes r{from{transform:scale(.3);opacity:1}to{transform:scale(1.3);opacity:0}}
+  </style><div id="g"><span id="gl">LocalPilot is working · Alt+Shift+S to stop</span></div><div id="l"></div><div id="rp"></div>
+  <svg id="c" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 2l15 8.2-6.6 1.7L8.3 18z" fill="#4f46e5" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
   (document.documentElement ?? document.body).appendChild(host);
   layer = root.getElementById('l');
   glowEl = root.getElementById('g');
+  cursorEl = root.getElementById('c');
+  rippleLayer = root.getElementById('rp');
   if (!layer) throw new Error('overlay layer missing');
   if (glowOn) glowEl?.classList.add('on');
   return layer;
 }
 
 let glowEl: HTMLElement | null = null;
+let cursorEl: HTMLElement | null = null;
+let rippleLayer: HTMLElement | null = null;
+let cursorAt: { x: number; y: number } | null = null;
+
+/**
+ * The agent's visible cursor: glides to (x, y) over `ms`, then resolves. Purely visual:
+ * pointer-events are off for the whole overlay, so it never takes a click.
+ */
+export function moveCursor(x: number, y: number, ms: number): Promise<void> {
+  ensureLayer();
+  const c = cursorEl;
+  if (!c) return Promise.resolve();
+  const from = cursorAt ?? { x: Math.min(innerWidth - 30, x + 120), y: Math.max(10, y - 80) };
+  c.style.transitionDuration = '0ms';
+  c.style.transform = `translate(${from.x - 3}px, ${from.y - 2}px)`;
+  c.classList.add('on');
+  // Next frame: animate to the target (tip of the arrow at the point).
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => {
+      c.style.transitionDuration = `${ms}ms`;
+      c.style.transform = `translate(${x - 3}px, ${y - 2}px)`;
+      cursorAt = { x, y };
+      setTimeout(resolve, ms + 20);
+    });
+  });
+}
+
+export function clickRipple(x: number, y: number): void {
+  ensureLayer();
+  if (!rippleLayer) return;
+  const r = document.createElement('div');
+  r.className = 'rip';
+  r.style.left = `${x}px`;
+  r.style.top = `${y}px`;
+  rippleLayer.appendChild(r);
+  setTimeout(() => r.remove(), 500);
+}
+
+export function hideCursor(): void {
+  cursorEl?.classList.remove('on');
+  cursorAt = null;
+}
 let glowOn = false;
 
 /** Border glow while the agent controls this tab. */
 export function setGlow(on: boolean): void {
   glowOn = on;
+  if (!on) hideCursor();
   if (on) ensureLayer();
   glowEl?.classList.toggle('on', on);
 }

@@ -236,6 +236,11 @@ export function elementInfo(el: Element, ref: number): ElementInfo {
     inputType: el.tagName === 'INPUT' ? input.type : undefined,
     isPassword: el.tagName === 'INPUT' && input.type === 'password',
     editable: /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || (el as HTMLElement).isContentEditable,
+    typeable:
+      (el.tagName === 'INPUT' && !/^(button|submit|reset|checkbox|radio|file|image|range|color|hidden)$/.test(input.type)) ||
+      el.tagName === 'TEXTAREA' ||
+      (el as HTMLElement).isContentEditable ||
+      /^(textbox|searchbox|combobox)$/.test(getRole(el) ?? ''),
     inForm: Boolean(form),
     formName: form ? truncate(accessibleName(form, 'form') || form.getAttribute('name') || '', 60) : undefined,
     isSubmit: (el.tagName === 'BUTTON' && ((el as HTMLButtonElement).type || 'submit') === 'submit' && Boolean(form)) || (el.tagName === 'INPUT' && /^(submit|image)$/.test(input.type)),
@@ -480,4 +485,93 @@ export function setFiles(el: Element, files: { name: string; type: string; data:
   const at = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true, composed: true, dataTransfer: dt };
   for (const type of ['dragenter', 'dragover', 'drop']) el.dispatchEvent(new DragEvent(type, at));
   return `Dropped ${names} on the element (no file input found, so a drop was simulated).`;
+}
+
+// ───────────────────────── coordinates ─────────────────────────
+
+export interface HitResult {
+  /** Viewport CSS px to click. */
+  x: number;
+  y: number;
+  /** What is at that point, e.g. menuitem "Word document". */
+  desc: string;
+  /** The element (or its interactive ancestor) at the point, for approvals. */
+  el: Element | null;
+}
+
+/** The nearest interactive ancestor of a hit (a span inside a button → the button). */
+function interactiveAncestor(hit: Element): Element {
+  for (let n: Element | null = hit, i = 0; n && i < 8; n = n.parentElement ?? ((n.getRootNode() as ShadowRoot).host ?? null), i++) {
+    const role = getRole(n);
+    if (role && /^(button|link|menuitem\w*|option|tab|checkbox|radio|switch|textbox|searchbox|combobox|treeitem|row|gridcell|listitem)$/.test(role)) return n;
+    if (n instanceof HTMLElement && (n.isContentEditable || n.onclick || n.getAttribute('tabindex') === '0')) return n;
+  }
+  return hit;
+}
+
+/**
+ * What is at a point. `page`: the point is in page coordinates (from a screenshot mapping):
+ * scroll it into view first if needed, then convert to viewport coordinates.
+ */
+export function hitTest(x: number, y: number, page: boolean): HitResult {
+  let vx = x;
+  let vy = y;
+  if (page) {
+    vx = x - scrollX;
+    vy = y - scrollY;
+    if (vx < 0 || vy < 0 || vx >= innerWidth || vy >= innerHeight) {
+      scrollTo({ left: Math.max(0, x - innerWidth / 2), top: Math.max(0, y - innerHeight / 2), behavior: 'instant' });
+      vx = x - scrollX;
+      vy = y - scrollY;
+    }
+  }
+  vx = Math.round(vx);
+  vy = Math.round(vy);
+  if (vx < 0 || vy < 0 || vx >= innerWidth || vy >= innerHeight) return { x: vx, y: vy, desc: 'nothing (outside the visible page)', el: null };
+  const hit = deepElementFromPoint(vx, vy);
+  if (!hit) return { x: vx, y: vy, desc: 'nothing', el: null };
+  const el = interactiveAncestor(hit);
+  return { x: vx, y: vy, desc: describe(el), el };
+}
+
+/** Page-coordinate box → viewport box, scrolling the window to show it if needed. */
+export function toViewport(r: { x: number; y: number; width: number; height: number }): { x: number; y: number; width: number; height: number } {
+  let vx = r.x - scrollX;
+  let vy = r.y - scrollY;
+  if (vx < 0 || vy < 0 || vx + r.width > innerWidth || vy + r.height > innerHeight) {
+    scrollTo({ left: Math.max(0, r.x - 20), top: Math.max(0, r.y - 20), behavior: 'instant' });
+    vx = r.x - scrollX;
+    vy = r.y - scrollY;
+  }
+  return { x: vx, y: vy, width: r.width, height: r.height };
+}
+
+const EDITABLE_SELECTOR =
+  'input:not([type=hidden]):not([type=button]):not([type=submit]):not([type=reset]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=image]):not([type=range]):not([type=color]),textarea,[contenteditable=""],[contenteditable=true],[role=textbox],[role=searchbox],[role=combobox]';
+
+/** Editable fields closest to an element, as outline lines with refs (for type errors). */
+export function nearbyEditables(target: Element, refFor: (el: Element, role: string, name: string) => number, max = 5): string[] {
+  const t = target.getBoundingClientRect();
+  const cx = t.x + t.width / 2;
+  const cy = t.y + t.height / 2;
+  const out: { d: number; line: string }[] = [];
+  const seen = new Set<Element>();
+  const visit = (root: Document | ShadowRoot) => {
+    for (const el of root.querySelectorAll(EDITABLE_SELECTOR)) {
+      if (seen.has(el) || (el as HTMLInputElement).disabled) continue;
+      seen.add(el);
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      const role = getRole(el) ?? 'textbox';
+      const name = truncate(accessibleName(el, role), 60);
+      const d = Math.hypot(r.x + r.width / 2 - cx, r.y + r.height / 2 - cy);
+      out.push({ d, line: `[${refFor(el, role, name)}] ${role}${name ? ` "${name}"` : ''}` });
+    }
+    for (const host of root.querySelectorAll('*')) if (host.shadowRoot) visit(host.shadowRoot);
+  };
+  visit(document);
+  return out
+    .sort((a, b) => a.d - b.d)
+    .slice(0, max)
+    .map((o) => o.line);
 }

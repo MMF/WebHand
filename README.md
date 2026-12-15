@@ -82,7 +82,8 @@ LM Studio `http://localhost:1234/v1`, llama.cpp `http://localhost:8080/v1` (star
 - **Tools.** Reading: `read_page`, `get_text`, `find` (scrolls long and virtualized lists to
   reach items), `screenshot`, `zoom` (full-resolution crop of one element or region;
   cheaper than a screenshot). Acting: `click`, `type`, `key_press`, `form_input`, `scroll`,
-  `hover`, `drag`, `upload_file`, `handle_dialog`, `navigate`, `reload`, `wait`. Task:
+  `hover`, `drag`, `upload_file`, `handle_dialog`, `navigate`, `reload`, `wait`. Tabs:
+  `switch_tab`. Task:
   `ask_user` (question with buttons, for sign-ins, CAPTCHAs, 2FA and ambiguous choices),
   `update_plan` (checklist at the top of the reply), `done` (ends the task with a result
   card).
@@ -91,6 +92,20 @@ LM Studio `http://localhost:1234/v1`, llama.cpp `http://localhost:8080/v1` (star
   settles (load finished, network quiet 500 ms, DOM quiet 500 ms; SPAs included) → read it
   again → tell the model what changed. If nothing changed, it gets `NO VISIBLE CHANGE` and is
   told not to repeat itself. A third identical try after no change is blocked (loop detection).
+- **New tabs.** If an action opens a tab (`window.open`, "Open in Word", target=_blank), the
+  result says `This action opened a NEW TAB (tab_id N): "title" url`, it counts as a change,
+  the tab joins a purple **LocalPilot** tab group, and the model can `switch_tab` to it.
+- **No duplicate creations.** Results name new list items (`New items: "Document.docx"`) and
+  toasts. After a create/send/upload/submit has had an effect, doing the same kind again in
+  the same task is blocked until the model checks the first attempt or gives a `reason`.
+- **`type` only types into text fields.** Aimed at a button, it fails with the editable
+  fields nearby and a hint to click a rename-style title first.
+- **Coordinates** (only when there is no ref) are pixels in the latest screenshot. They are
+  mapped back through downscaling and device pixel ratio, hit-tested, and the result says
+  what was there: `Clicked (100,271) → menuitem "Word document" [41]`.
+- **Visible cursor.** A purple cursor glides to each target (about 300 ms) before a click,
+  hover or drag, ripples on click and highlights the field being typed into. Off or
+  slow/normal/fast in options. It disappears when the task ends.
 - **Refs survive re-renders.** Each `[n]` remembers its role and name, so a virtualized row
   that was re-created keeps its ref. Refs are unique across navigations in a tab, so a ref
   from an old page can never hit an element on the new one.
@@ -100,11 +115,13 @@ LM Studio `http://localhost:1234/v1`, llama.cpp `http://localhost:8080/v1` (star
 - **Site permissions** (chip at the top of the panel, one click to change; full list in
   options): *Ask before acting* (default for every new site), *Act without asking*, or
   *Blocked*. Reading and opening things never ask. Entering or changing data asks in *Ask*
-  mode, with "Allow changes for this task". **Always asked, in every mode:** delete, share,
-  move, sending messages, purchases, payment-form submits, downloads, uploads, and confirms
-  of those. The target is highlighted on the page while you decide. Approving one covers
-  its own confirmation dialog (e.g. "Delete 1 item?" → Delete) for the next few steps, and
-  the card says so. Deny, and the model is told not to retry or work around it.
+  mode. **Approve covers that one action.** The wider scope is a separate button, "Allow
+  similar actions on this site for this task" (same tool and kind, same site; ordinary
+  changes only). **Always asked, in every mode:** delete, share, move, sending messages,
+  purchases, payment-form submits, downloads, uploads. The target is highlighted on the page
+  while you decide. Approving one also covers its own confirmation dialog if that is the very
+  next action (e.g. "Delete 1 item?" → Delete), and the card says so. Deny, and the model is
+  told not to retry or work around it.
 - **Passwords are never typed.** The field is highlighted and the agent asks you to type it.
 - **📌 Pin a tab** (button by the tab name above the input). The agent stays on that tab even
   if you switch tabs; the footer shows its title.
@@ -113,7 +130,7 @@ LM Studio `http://localhost:1234/v1`, llama.cpp `http://localhost:8080/v1` (star
 - **Resume.** Tasks are saved after every step. If Chrome suspends the background worker
   mid-task, a banner offers Resume or Dismiss.
 - While the agent controls a tab, the toolbar badge shows ON and the page gets a purple
-  border glow.
+  border glow (it moves with `switch_tab`).
 - **Context window** = the smallest of your `num_ctx` setting, the model's maximum
   (`/api/show`) and what Ollama actually loaded (`/api/ps`). Nothing is keyed on model
   names. Hover the `… ctx` stat for the breakdown. Older tool results and history are
@@ -192,11 +209,10 @@ fixture (virtualized list, SPA navigation).
   via `chrome.dom.openOrClosedShadowRoot`.
 - Pages Chrome protects (chrome://, the Web Store) can't be read or controlled.
   Local files need "Allow access to file URLs" on chrome://extensions.
-- One tab per task. Tab groups and opening new tabs (`tabs_*`) come in phase 4.
 - Uploads are limited to 25 MB and to pages that take files through an `<input type=file>`
   or a drop zone.
-- Approval coverage ("this approval also covers its confirmation dialog") lasts for the next
-  3 actions on the same site, and only for targets inside a dialog.
+- Approval coverage ("this approval also covers its confirmation dialog") is for the very next
+  action only, on the same site, and only for targets inside a dialog.
 - Vision is detected from Ollama's capabilities; OpenAI-compatible servers are treated as
   text-only until the phase 5 override.
 - The conversation lives in session storage and is cleared when the browser closes;

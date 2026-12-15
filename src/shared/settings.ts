@@ -29,7 +29,14 @@ export interface Settings {
   autoPageContext: boolean;
   /** Character cap for the auto-attached snapshot. */
   pageContextChars: number;
+  /** Show the agent's animated cursor on the page. */
+  showCursor: boolean;
+  cursorSpeed: CursorSpeed;
 }
+
+export type CursorSpeed = 'slow' | 'normal' | 'fast';
+/** Glide time before each click/hover/drag. */
+export const CURSOR_MS: Record<CursorSpeed, number> = { slow: 600, normal: 300, fast: 120 };
 
 export const DEFAULT_BASE_URLS: Record<ProviderType, string> = {
   ollama: 'http://localhost:11434',
@@ -47,6 +54,8 @@ export const DEFAULT_SETTINGS: Settings = {
   thinkLevel: 'low',
   autoPageContext: true,
   pageContextChars: 8000,
+  showCursor: true,
+  cursorSpeed: 'normal',
 };
 
 const KEY = 'settings';

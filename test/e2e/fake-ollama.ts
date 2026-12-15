@@ -19,9 +19,11 @@ export interface ChatBody {
 }
 
 /** $ref: regex for the outline line after "[N] "; after: only look past this regex's first match. */
-export type ScriptArg = string | number | boolean | { $ref: string; after?: string } | ScriptArg[] | { [k: string]: ScriptArg };
+export type ScriptArg = string | number | boolean | { $ref: string; after?: string } | { $match: string } | ScriptArg[] | { [k: string]: ScriptArg };
 
 export type ScriptStep =
+  /** Decide the step from what the model was sent (e.g. coordinates from a screenshot note). */
+  | { dynamic: (messages: ChatBody['messages']) => ScriptStep }
   /** Native tool calls (several = parallel calls in one reply). */
   | { calls: { name: string; args?: Record<string, ScriptArg> }[]; text?: string; delayMs?: number }
   /** Plain text reply (also how JSON-fallback models "call" tools). */
@@ -65,6 +67,15 @@ export async function startFakeOllama(port = 0): Promise<FakeOllama> {
     if (Array.isArray(v)) return v.map((x) => resolve(x, messages));
     if (v && typeof v === 'object') {
       if ('$ref' in v && typeof v.$ref === 'string') return findRef(v.$ref, typeof v.after === 'string' ? v.after : undefined, messages);
+      if ('$match' in v && typeof v.$match === 'string') {
+        // First capture group of the regex in the newest message that matches, as a number.
+        const re = new RegExp(v.$match);
+        for (let i = messages.length - 1; i >= 0; i--) {
+          const m = re.exec(messages[i]?.content ?? '');
+          if (m?.[1]) return Number(m[1]);
+        }
+        throw new Error(`fake-ollama: nothing matches ${v.$match}`);
+      }
       return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, resolve(x as ScriptArg, messages)]));
     }
     return v;
@@ -117,8 +128,9 @@ export async function startFakeOllama(port = 0): Promise<FakeOllama> {
         res.end();
       };
 
-      const step = queue.shift();
-      if (step) {
+      let step = queue.shift();
+      if (step && 'dynamic' in step) step = step.dynamic(chat.messages);
+      if (step && !('dynamic' in step)) {
         if (step.delayMs) await sleep(step.delayMs);
         if ('calls' in step) {
           let tool_calls;

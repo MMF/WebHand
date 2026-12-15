@@ -30,6 +30,11 @@
   <div class="col" id="done" aria-label="Done" role="list"></div>
   <div id="board-status" role="status"></div>
 </section>
+<section aria-label="Targets" style="margin-top:24px">
+  <button id="t-left" style="position:absolute;left:520px;top:40px;width:120px;height:36px">Left target</button>
+  <button id="t-right" style="position:absolute;left:700px;top:40px;width:120px;height:36px">Right target</button>
+  <div id="target-status" role="status"></div>
+</section>
 <p id="price">Tiny print: total 42.17 EUR</p>
 <p>Tracking token: ZXCVBNMASDFGHJKLQWERTYUIOP1234567890ZXCVBNMASDFGHJKLQWERTYUIOP1234567890ZXCVBNMASDFGHJKLQWERTYUIOP1234567890ZXCVBNMASDFGHJKLQWERTYUIOP1234567890ZXCVBNMASDFGHJKLQWERTYUIOP1234567890</p>
 <script>
@@ -37,6 +42,8 @@
   document.getElementById('discard').onclick = () => s('dialog-status', confirm('Discard this draft?') ? 'Draft discarded' : 'Draft kept');
   document.getElementById('hello').onclick = () => { alert('Hello there'); s('dialog-status', 'Greeted'); };
   document.getElementById('rename').onclick = () => { const n = prompt('New board name', 'Board'); s('dialog-status', n === null ? 'Rename cancelled' : `Board renamed to ${n}`); };
+  document.getElementById('t-left').onclick = () => s('target-status', 'Left target clicked');
+  document.getElementById('t-right').onclick = () => s('target-status', 'Right target clicked');
   document.getElementById('file').onchange = (e) => {
     const f = e.target.files[0];
     f.text().then((t) => s('upload-status', `Uploaded ${f.name} (${f.size} bytes): ${t.slice(0, 40)}`));

@@ -77,7 +77,7 @@ describe('LoopDetector', () => {
 });
 
 const info = (o: Partial<ElementInfo>): ElementInfo => ({
-  ref: 1, role: 'button', name: '', tag: 'button', isPassword: false, editable: false, inForm: false, isSubmit: false, download: false, disabled: false, pageHasPaymentFields: false, url: 'https://x.test/', title: 'X', ...o,
+  ref: 1, role: 'button', name: '', tag: 'button', isPassword: false, typeable: false, editable: false, inForm: false, isSubmit: false, download: false, disabled: false, pageHasPaymentFields: false, url: 'https://x.test/', title: 'X', ...o,
 });
 
 describe('risk classification', () => {
@@ -185,5 +185,76 @@ describe('key combos', () => {
 describe('fallback parser keeps URLs intact', () => {
   it('does not treat https:// as a comment', () => {
     expect(parseToolCalls('```json\n{"tool":"navigate","args":{"url":"https://example.com/a"}} // go\n```', TOOLS).calls).toEqual([{ name: 'navigate', arguments: { url: 'https://example.com/a' } }]);
+  });
+});
+
+describe('creation guard', async () => {
+  const { CreationGuard, creationKind } = await import('../../src/agent/creationGuard');
+  it('classifies creating actions, not ordinary opens', () => {
+    expect(creationKind('click', { role: 'menuitem', name: 'Word document' })).toBe('click menuitem "Word document"');
+    expect(creationKind('click', { role: 'button', name: 'New' })).toBe('click button "New"');
+    expect(creationKind('click', { role: 'button', name: 'Send' })).toBe('click button "Send"');
+    expect(creationKind('click', { role: 'button', name: 'Documents' })).toBeNull();
+    expect(creationKind('click', { role: 'button', name: 'Security' })).toBeNull();
+    expect(creationKind('type', { role: 'textbox', name: 'Message' }, { submit: true })).toBe('type+submit into textbox "Message"');
+    expect(creationKind('type', { role: 'textbox', name: 'Message' })).toBeNull();
+  });
+  it('blocks a second create of the same kind after one that worked, unless a reason is given', () => {
+    const g = new CreationGuard();
+    const k = creationKind('click', { role: 'menuitem', name: 'Word document' });
+    expect(g.check(k, undefined)).toBeNull();
+    g.record(k, 'opened a new tab "Document.docx"');
+    expect(g.check(k, undefined)).toMatch(/^Not done: "click menuitem "Word document"" already ran in this task and had an effect \(opened a new tab "Document.docx"\)/);
+    expect(g.check(k, 'short')).not.toBeNull();
+    expect(g.check(k, 'The first attempt showed an error toast "Could not create"')).toBeNull();
+  });
+  it('a first attempt with no effect does not block a retry', () => {
+    const g = new CreationGuard();
+    const k = 'click button "New"';
+    g.record(k, undefined);
+    expect(g.check(k, undefined)).toBeNull();
+  });
+});
+
+describe('new items in the change summary', async () => {
+  const { describeChange, itemName } = await import('../../src/agent/verify');
+  const st = (o: Partial<import('../../src/shared/pageProtocol').PageState> = {}) => ({ url: 'https://x.test/', title: 'T', focused: '', pageId: 'p', scroll: '0,0', ...o });
+  it('names new list rows and toast messages', () => {
+    const before = { state: st(), outline: '[5] grid "Files"\n  [6] row "📁 Apps | Dec 1"\n[9] status' };
+    const after = { state: st(), outline: '[5] grid "Files"\n  [6] row "📁 Apps | Dec 1"\n  [12] row "📄 Document.docx | Just now"\n[9] status\n  File created' };
+    const c = describeChange(before, after);
+    expect(c.text).toContain('New items: "Document.docx".');
+    expect(c.text).toContain('Message on the page: "File created".');
+    expect(itemName('📁 Q4 review | Dec 3, 2026')).toBe('Q4 review');
+  });
+  it('rows that scrolled into view are not "new items"', () => {
+    const c = describeChange({ state: st(), outline: '[6] row "A | x"' }, { state: st({ scroll: '0,400' }), outline: '[20] row "Z | x"' });
+    expect(c.text).not.toContain('New items');
+  });
+});
+
+describe('screenshot coordinates → CSS pixels', async () => {
+  const { clampToViewport, imageBoxToPage, imageToPage, mappingFor, toDeviceCrop } = await import('../../src/background/coords');
+  it('Retina (DPR 2) capture downscaled to 1280: image px map back to CSS px', () => {
+    // 1440×900 CSS viewport, DPR 2 → 2880×1800 capture → encoded at 1280×800. Scrolled to y=300.
+    const m = mappingFor({ x: 0, y: 300, width: 1440, height: 900 }, 1280, 800);
+    expect(m.scale).toBe(1.125);
+    // A button whose centre is at CSS viewport (720, 450) shows at image (640, 400).
+    expect(imageToPage(m, 640, 400)).toEqual({ x: 720, y: 300 + 450 });
+    // The device-pixel crop of a CSS box uses the real capture ratio (2), not the image scale.
+    expect(toDeviceCrop({ x: 100, y: 50, width: 200, height: 40 }, 1440, 2880)).toEqual({ x: 200, y: 100, width: 400, height: 80 });
+  });
+  it('DPR 1 without downscaling is the identity (plus scroll)', () => {
+    const m = mappingFor({ x: 0, y: 0, width: 1000, height: 700 }, 1000, 700);
+    expect(imageToPage(m, 123, 456)).toEqual({ x: 123, y: 456 });
+  });
+  it('zoomed region images map back through their own origin and scale', () => {
+    // A 300×80 CSS region at page (40, 1200) captured at DPR 2 and kept at full resolution (600 px wide).
+    const m = mappingFor({ x: 40, y: 1200, width: 300, height: 80 }, 600, 160);
+    expect(imageToPage(m, 300, 80)).toEqual({ x: 190, y: 1240 });
+    expect(imageBoxToPage(m, { x: 0, y: 0, width: 600, height: 160 })).toEqual({ x: 40, y: 1200, width: 300, height: 80 });
+  });
+  it('element crops are clamped to the viewport so the origin stays exact', () => {
+    expect(clampToViewport({ x: -8, y: 10, width: 116, height: 50 }, 800, 600)).toEqual({ x: 0, y: 10, width: 108, height: 50 });
   });
 });

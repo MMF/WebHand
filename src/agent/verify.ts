@@ -14,6 +14,46 @@ export function diffOutline(before: string, after: string): { added: string[]; r
   return { added: a.filter((l) => !b.has(l)), removed: [...b].filter((l) => !aSet.has(l)) };
 }
 
+const ITEM = /^\[\d+\] (row|listitem|treeitem|option|article|gridcell) "(.+)"/;
+
+/** A list row's display name: its first segment with letters, without icons. */
+export function itemName(label: string): string {
+  const seg = label.split(' | ').find((x) => /\p{L}/u.test(x)) ?? label;
+  return seg.replace(/^[^\p{L}\p{N}]+/u, '').trim();
+}
+
+/**
+ * Items that appeared in lists (a new file row, a new message), and new status/alert text
+ * (toasts like "Document created"). Rows that merely scrolled into view don't count.
+ */
+export function newContent(before: Observed, after: Observed, added: string[]): { items: string[]; messages: string[] } {
+  const sameView = before.state.url === after.state.url && before.state.scroll === after.state.scroll;
+  // Compare by item name, not whole line: inserting a row shifts other rows' details.
+  const names = (outline: string) =>
+    outline.split('\n').flatMap((l) => {
+      const m = ITEM.exec(normalize(l));
+      return m?.[2] ? [itemName(m[2])] : [];
+    });
+  const had = new Set(names(before.outline));
+  const items = sameView ? [...new Set(names(after.outline).filter((n) => n && !had.has(n)))] : [];
+  const addedSet = new Set(added);
+  const messages: string[] = [];
+  const lines = after.outline.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? '';
+    const m = /^(\s*)\[\d+\] (status|alert)\b(?: "(.+)")?/.exec(line);
+    if (!m) continue;
+    if (m[3] && addedSet.has(normalize(line))) messages.push(m[3]);
+    const indent = m[1]?.length ?? 0;
+    for (let j = i + 1; j < lines.length; j++) {
+      const child = lines[j] ?? '';
+      if ((/^\s*/.exec(child)?.[0].length ?? 0) <= indent) break;
+      if (addedSet.has(normalize(child)) && !/^\s*\[\d+\]/.test(child)) messages.push(child.trim());
+    }
+  }
+  return { items, messages: [...new Set(messages)] };
+}
+
 const EDITABLE_FOCUS = /^(textbox|searchbox|combobox|spinbutton|textarea|input)\b/;
 
 export interface Observed {
@@ -40,6 +80,9 @@ export function describeChange(before: Observed, after: Observed, extra: string[
   }
   const { added, removed } = diffOutline(before.outline, after.outline);
   if (added.length || removed.length) {
+    const fresh = newContent(before, after, added);
+    if (fresh.items.length) notes.push(`New items: ${fresh.items.slice(0, 10).map((n) => `"${n}"`).join(', ')}${fresh.items.length > 10 ? ` (+${fresh.items.length - 10} more)` : ''}.`);
+    if (fresh.messages.length) notes.push(`Message on the page: ${fresh.messages.map((m) => `"${m}"`).join('; ')}.`);
     notes.push(`Page content changed: ${added.length} lines added, ${removed.length} removed.`);
     const shown = added.slice(0, 8).map((l) => `  + ${l}`);
     if (shown.length) notes.push(`New on the page:\n${shown.join('\n')}${added.length > 8 ? `\n  … ${added.length - 8} more` : ''}`);

@@ -53,6 +53,8 @@ export interface ElementInfo {
   tag: string;
   inputType?: string;
   isPassword: boolean;
+  /** Accepts typed text (text inputs, textareas, contenteditable, textbox roles). */
+  typeable: boolean;
   editable: boolean;
   inForm: boolean;
   formName?: string;
@@ -68,6 +70,23 @@ export interface ElementInfo {
 }
 
 /** Cheap page fingerprint for verifying that an action changed something. */
+export interface ScrollPos {
+  x: number;
+  y: number;
+  /** Viewport size in CSS px. */
+  width: number;
+  height: number;
+  dpr: number;
+}
+
+export interface HitTestResult {
+  x: number;
+  y: number;
+  desc: string;
+  ref: number | null;
+  info: ElementInfo | null;
+}
+
 export interface PageState {
   url: string;
   title: string;
@@ -93,6 +112,16 @@ export type ContentRequest =
   | { type: 'page/info'; ref: number }
   | { type: 'page/focusedInfo' }
   | { type: 'page/glow'; on: boolean }
+  /** Window scroll, viewport size (CSS px) and devicePixelRatio. */
+  | { type: 'page/scrollPos' }
+  /** What is at a point (viewport, or page coordinates with page=true). */
+  | { type: 'page/hitTest'; x: number; y: number; page: boolean }
+  /** Page-coordinate box → viewport box (scrolls the window if needed). */
+  | { type: 'page/toViewport'; rect: Rect }
+  /** Editable fields nearest to a ref. */
+  | { type: 'page/nearbyEditables'; ref: number }
+  /** Agent cursor: move (animated), click ripple, typing highlight, hide. */
+  | { type: 'page/cursor'; op: 'move' | 'click' | 'type' | 'hide'; x?: number; y?: number; ref?: number; durationMs?: number }
   | { type: 'page/setFiles'; ref: number; files: { name: string; type: string; data: string }[] }
   | { type: 'page/focus'; ref: number; clear: boolean }
   | { type: 'page/value'; ref: number }

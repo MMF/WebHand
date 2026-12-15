@@ -1,3 +1,4 @@
+import { creationKind } from '../agent/creationGuard';
 import { actionResult } from './actionResult';
 import { defineTool } from './types';
 
@@ -11,12 +12,17 @@ export default defineTool({
     properties: {
       ref: { type: 'integer', description: 'The file input, its button, or the drop zone.' },
       file: { type: 'string', description: 'Which file the user should pick.' },
+      reason: { type: 'string', description: 'Only when repeating a blocked upload: why a second one is needed.' },
     },
     required: ['ref', 'file'],
   },
   async requiresApproval({ ref, file }, ctx) {
     const info = await ctx.act.info(ref);
     return { reason: 'upload', level: 'sensitive', summary: `Upload ${file} to ${info.role} "${info.name}"`, targetRef: ref, needsFile: { hint: file } };
+  },
+  async creation({ ref }, ctx) {
+    const info = await ctx.act.info(ref).catch(() => null);
+    return creationKind('upload_file', info);
   },
   async execute({ ref }, ctx) {
     const f = ctx.approvedFile;

@@ -10,6 +10,9 @@ import {
   scrollFallback,
   scrollables,
   setFiles,
+  hitTest,
+  toViewport,
+  nearbyEditables,
   syntheticClick,
   syntheticKey,
   syntheticType,
@@ -17,8 +20,8 @@ import {
   waitFor,
   wheelPoint,
 } from './actions';
-import { clearOverlay, highlight, setGlow, showMarks } from './overlay';
-import { RefRegistry } from './refs';
+import { clearOverlay, clickRipple, hideCursor, highlight, moveCursor, setGlow, showMarks } from './overlay';
+import { fingerprintOf, RefRegistry } from './refs';
 import { snapshotTree, type Geometry } from './snapshot';
 import { extractText } from './text';
 import { accessibleName, getRole } from './roles';
@@ -114,6 +117,37 @@ if (!g.__localpilotContent) {
         return elementInfo(await element(req.ref), req.ref);
       case 'page/setFiles':
         return setFiles(await element(req.ref), req.files);
+      case 'page/scrollPos':
+        return { x: scrollX, y: scrollY, width: innerWidth, height: innerHeight, dpr: devicePixelRatio };
+      case 'page/hitTest': {
+        const h = hitTest(req.x, req.y, req.page);
+        if (!h.el) return { x: h.x, y: h.y, desc: h.desc, ref: null, info: null };
+        const role = getRole(h.el) ?? 'clickable';
+        const name = accessibleName(h.el, role);
+        const ref = refs.refFor(h.el, name ? fingerprintOf(role, name) : undefined);
+        return { x: h.x, y: h.y, desc: h.desc, ref, info: elementInfo(h.el, ref) };
+      }
+      case 'page/toViewport':
+        return toViewport(req.rect);
+      case 'page/nearbyEditables':
+        return nearbyEditables(await element(req.ref), (el, role, name) => refs.refFor(el, name ? fingerprintOf(role, name) : undefined));
+      case 'page/cursor': {
+        if (req.op === 'hide') {
+          hideCursor();
+          return true;
+        }
+        let x = req.x ?? 0;
+        let y = req.y ?? 0;
+        if (req.ref !== undefined) {
+          const p = clickPoint(await element(req.ref));
+          x = p.x;
+          y = p.y;
+        }
+        await moveCursor(x, y, req.durationMs ?? 300);
+        if (req.op === 'click') clickRipple(x, y);
+        if (req.op === 'type' && req.ref !== undefined) highlight([await element(req.ref)], 'Typing…', 1500);
+        return true;
+      }
       case 'page/glow':
         setGlow(req.on);
         return true;

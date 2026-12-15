@@ -4,12 +4,16 @@ import { fileURLToPath } from 'node:url';
 const DIST = fileURLToPath(new URL('../../dist', import.meta.url));
 
 /** Fixtures: a Chromium context with the built extension loaded, and its id. */
-export const test = base.extend<{ context: BrowserContext; worker: Worker; extensionId: string }>({
-  // eslint-disable-next-line no-empty-pattern
-  context: async ({}, use) => {
+export const test = base.extend<{ context: BrowserContext; worker: Worker; extensionId: string; launchArgs: string[]; realViewport: boolean }>({
+  /** Extra Chromium flags, e.g. --force-device-scale-factor=2 for Retina-like captures. */
+  launchArgs: [[], { option: true }],
+  /** No Playwright viewport emulation (real window size and DPR). */
+  realViewport: [false, { option: true }],
+  context: async ({ launchArgs, realViewport }, use) => {
     const context = await chromium.launchPersistentContext('', {
       channel: 'chromium',
-      args: [`--disable-extensions-except=${DIST}`, `--load-extension=${DIST}`],
+      args: [`--disable-extensions-except=${DIST}`, `--load-extension=${DIST}`, ...launchArgs],
+      ...(realViewport ? { viewport: null } : {}),
     });
     await use(context);
     await context.close();

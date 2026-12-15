@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Word</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 0; }
+  header { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: #185abd; color: #fff; }
+  #title-btn { background: none; border: 1px solid transparent; color: #fff; font: inherit; padding: 2px 6px; cursor: text; }
+  #title-btn:hover { border-color: #fff8; }
+  #title-input { font: inherit; padding: 2px 6px; }
+  .page { width: 600px; min-height: 400px; margin: 24px auto; padding: 48px; box-shadow: 0 0 8px rgba(0,0,0,.2); }
+</style>
+</head>
+<body>
+<header>
+  <strong>Word</strong>
+  <span id="title-slot"></span>
+  <span id="saved" role="status"></span>
+</header>
+<div class="page" role="textbox" aria-multiline="true" aria-label="Document body" contenteditable="true"></div>
+<script>
+  // Word Online style: the document name is a button in the header; clicking it turns it
+  // into a "File name" box; Enter renames the file (and the OneDrive list follows).
+  let file = new URLSearchParams(location.search).get('file') || 'Document.docx';
+  const slot = document.getElementById('title-slot');
+  const setTitle = () => (document.title = `${file} - Word`);
+  function showButton() {
+    slot.textContent = '';
+    const b = document.createElement('button');
+    b.id = 'title-btn';
+    b.textContent = file;
+    b.title = 'Rename file';
+    b.onclick = showInput;
+    slot.appendChild(b);
+  }
+  function showInput() {
+    slot.textContent = '';
+    const i = document.createElement('input');
+    i.id = 'title-input';
+    i.setAttribute('aria-label', 'File name');
+    i.value = file.replace(/\.docx$/, '');
+    i.onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        const from = file;
+        file = `${i.value.trim() || 'Document'}.docx`;
+        localStorage.setItem('renamed', JSON.stringify({ from, to: file, at: Date.now() }));
+        setTitle();
+        document.getElementById('saved').textContent = `Renamed to ${file}`;
+        showButton();
+      } else if (e.key === 'Escape') showButton();
+    };
+    slot.appendChild(i);
+    i.focus();
+    i.select();
+  }
+  setTitle();
+  showButton();
+</script>
+</body>
+</html>

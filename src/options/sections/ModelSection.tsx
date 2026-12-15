@@ -82,6 +82,17 @@ export function ModelSection({ draft, models, onChange }: Props) {
       </label>
       <NumberField label="Max agent steps" value={draft.maxSteps} min={1} max={200} step={1} onChange={(maxSteps) => onChange({ maxSteps })} />
       <NumberField label="Screenshot max width (px)" value={draft.screenshotMaxWidth} min={320} max={3840} step={64} onChange={(screenshotMaxWidth) => onChange({ screenshotMaxWidth })} />
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={draft.showCursor} onChange={(e) => onChange({ showCursor: e.target.checked })} />
+        <span>Show the agent's cursor on the page</span>
+      </label>
+      <Field label="Cursor speed" hint="How long the cursor glides before each click.">
+        <select className={input} value={draft.cursorSpeed} disabled={!draft.showCursor} onChange={(e) => onChange({ cursorSpeed: e.target.value as Settings['cursorSpeed'] })} aria-label="Cursor speed">
+          <option value="slow">Slow (easy to follow)</option>
+          <option value="normal">Normal</option>
+          <option value="fast">Fast</option>
+        </select>
+      </Field>
     </div>
   );
 }

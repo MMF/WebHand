@@ -120,7 +120,7 @@ test('approved delete covers its own confirmation dialog (no second prompt)', as
   await expect(panel.getByTestId('approval')).toHaveCount(0);
 });
 
-test('share and move always ask; share approval covers typing + Send in its dialog; move denied', async ({ context, worker, extensionId }) => {
+test('share and move always ask; typing in the share dialog is covered, the real Send asks again (approve = one action); move denied', async ({ context, worker, extensionId }) => {
   await setMode(worker, 'auto');
   const { page, panel } = await setup(context, worker, extensionId, 'sharepoint.html');
   ollama.script([
@@ -136,6 +136,9 @@ test('share and move always ask; share approval covers typing + Send in its dial
   const approval = panel.getByTestId('approval');
   await expect(approval).toContainText('Share · approval needed', { timeout: 15_000 });
   await approval.getByRole('button', { name: 'Approve' }).click();
+  // Send is the share itself: a second, separate approval.
+  await expect(panel.getByTestId('approval-summary')).toContainText('Click button "Send"', { timeout: 15_000 });
+  await approval.getByRole('button', { name: 'Approve' }).click();
   await expect(approval).toContainText('Move · approval needed', { timeout: 15_000 });
   await expect(page.getByRole('status')).toHaveText('Shared Apps with x@example.com');
   await approval.getByRole('button', { name: 'Deny' }).click();
@@ -144,7 +147,7 @@ test('share and move always ask; share approval covers typing + Send in its dial
   await expect(page.getByRole('status')).not.toContainText('Moved');
 });
 
-test('"Ask before acting" (default for new sites): typing asks, and "Allow changes for this task" stops further prompts', async ({ context, worker, extensionId }) => {
+test('"Ask before acting" (default for new sites): typing asks; Approve covers one action; "Allow similar actions…" covers the rest', async ({ context, worker, extensionId }) => {
   const { page, panel } = await setup(context, worker, extensionId, 'forms.html');
   ollama.script([
     { calls: [{ name: 'type', args: { ref: { $ref: 'textbox "Full name"' }, text: 'Grace Hopper', clear: true } }] },
@@ -154,7 +157,8 @@ test('"Ask before acting" (default for new sites): typing asks, and "Allow chang
   await start(panel, 'change my name to Grace Hopper');
   const approval = panel.getByTestId('approval');
   await expect(approval).toContainText('Change data · approval needed', { timeout: 15_000 });
-  await approval.getByRole('button', { name: 'Allow changes for this task' }).click();
+  await expect(approval).toContainText('Approve covers this action only.');
+  await approval.getByRole('button', { name: 'Allow similar actions on this site for this task' }).click();
   await idle(panel);
   await expect(page.getByLabel('Full name')).toHaveValue('Grace Hopper (Admiral)');
   await expect(card(panel, 'type', 1)).toHaveAttribute('data-status', 'done');

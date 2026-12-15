@@ -65,6 +65,8 @@ export type ToolResult =
       changed?: boolean;
       /** Structured payload for the UI (e.g. extract_table rows). Not sent to the model. */
       data?: unknown;
+      /** What showed the action worked (new tab, new items…), for the creation guard. */
+      evidence?: string;
       /** done: the task is finished; end the loop. */
       final?: { summary: string; result?: string };
       /** update_plan: the new checklist. */
@@ -124,8 +126,28 @@ export interface ToolContext {
   approvedFile?: UploadedFile;
   /** Ask the user a question in the side panel and wait (ask_user). Null if stopped. */
   askUser(question: string, options?: string[]): Promise<string | null>;
+  /** The agent's tabs (its own group): the starting tab plus tabs its actions opened. */
+  tabs: AgentTabs;
   /** The model can see images (screenshots go to it, not just to the UI). */
   vision: boolean;
+}
+
+export interface AgentTab {
+  id: number;
+  title: string;
+  url: string;
+  /** The tab the agent is working in now. */
+  current: boolean;
+}
+
+export interface AgentTabs {
+  list(): Promise<AgentTab[]>;
+  /** Make the agent work in this tab (must be one of its own). Returns its page driver. */
+  switchTo(tabId: number): Promise<PageDriver>;
+  /** Open a new tab in the agent's group (phase 4 tabs_create). */
+  open(url: string, active: boolean): Promise<AgentTab>;
+  /** Close one of the agent's tabs (never the last one). */
+  close(tabId: number): Promise<void>;
 }
 
 export interface Tool<A = ToolArgs> {
@@ -142,6 +164,11 @@ export interface Tool<A = ToolArgs> {
   readonly requiresApproval:
     | boolean
     | ((args: A, ctx: ToolContext) => Promise<ApprovalRequest | null> | ApprovalRequest | null);
+  /**
+   * Creation kind (see creationGuard): a repeated create/send/upload of the same kind in
+   * one task is blocked unless args.reason explains why.
+   */
+  creation?(args: A, ctx: ToolContext): Promise<string | null>;
   /** Method syntax on purpose: lets typed tools live in one `Tool[]` registry. */
   execute(args: A, ctx: ToolContext): Promise<ToolResult>;
 }

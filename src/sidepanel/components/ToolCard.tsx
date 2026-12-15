@@ -71,7 +71,7 @@ function ApprovalPanel({ tool, onAnswer }: { tool: ToolCallView; onAnswer: ToolH
       <div className="mb-2 text-zinc-500">
         {a.site && <>On {a.site}. </>}
         {tool.args.ref !== undefined ? 'The target is highlighted on the page.' : ''}
-        {sensitive ? ' Sensitive actions always ask, whatever the site setting.' : ''}
+        {sensitive ? ' Sensitive actions always ask, whatever the site setting. Approve covers this action and its confirmation dialog, if one comes next.' : ' Approve covers this action only.'}
       </div>
       {a.needsFile && (
         <div className="mb-2">
@@ -105,7 +105,7 @@ function ApprovalPanel({ tool, onAnswer }: { tool: ToolCallView; onAnswer: ToolH
         </button>
         {a.allowTask && (
           <button type="button" className="rounded-md border border-zinc-300 px-2.5 py-1 dark:border-zinc-700" onClick={() => onAnswer(a.id, 'approve-task')}>
-            Allow changes for this task
+            Allow similar actions on this site for this task
           </button>
         )}
         <button type="button" className="rounded-md border border-zinc-300 px-2.5 py-1 dark:border-zinc-700" onClick={() => onAnswer(a.id, 'deny')}>

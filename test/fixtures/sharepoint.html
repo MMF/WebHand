@@ -17,6 +17,9 @@
   .name { color: #222; cursor: pointer; }
   .name:hover { text-decoration: underline; }
   .muted { color: #777; font-size: 12px; }
+  [role=menu] { position: absolute; top: 150px; left: 16px; background: #fff; border: 1px solid #999; box-shadow: 0 4px 16px rgba(0,0,0,.2); z-index: 5; display: flex; flex-direction: column; }
+  [role=menuitem] { padding: 6px 16px; text-align: left; border: 0; background: none; font: inherit; cursor: pointer; }
+  [role=menuitem]:hover { background: #eef; }
   [role=dialog] { position: fixed; top: 120px; left: 50%; transform: translateX(-50%); width: 360px; background: #fff; border: 1px solid #999; box-shadow: 0 8px 30px rgba(0,0,0,.25); padding: 16px; z-index: 10; }
   #status { padding: 8px 16px; color: #0a7; min-height: 20px; }
   #loading { padding: 8px 16px; }
@@ -27,7 +30,7 @@
 <main>
   <nav aria-label="Breadcrumb"><span id="crumbs"></span></nav>
   <div class="commands" role="toolbar" aria-label="Commands">
-    <button id="new">New</button>
+    <button id="new" aria-haspopup="menu">New</button>
     <button id="share" disabled>Share</button>
     <button id="copylink" disabled>Copy link</button>
     <button id="download" disabled>Download</button>
@@ -184,6 +187,44 @@
       d.append(pick, btn('Move here', () => { if (!target) return; items = items.filter((i) => i.name !== name); close(); select(null); status(`Moved ${name} to ${target}`); }), btn('Cancel', close));
     });
   };
+  // New → Word document: creates "Document.docx" (then Document1.docx…), adds it to the
+  // list and opens Word in a NEW TAB, like OneDrive. Renames made in Word come back via storage.
+  let menu = null;
+  const closeMenu = () => { if (menu) { menu.remove(); menu = null; } };
+  document.getElementById('new').onclick = (e) => {
+    e.stopPropagation();
+    if (menu) return closeMenu();
+    menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', 'Create new');
+    const item = (label, fn) => {
+      const b = document.createElement('button');
+      b.setAttribute('role', 'menuitem');
+      b.textContent = label;
+      b.onclick = (ev) => { ev.stopPropagation(); closeMenu(); fn(); };
+      menu.appendChild(b);
+    };
+    item('Folder', () => status('New folder: not in this demo'));
+    item('Word document', () => {
+      const taken = new Set(items.map((i) => i.name));
+      let name = 'Document.docx';
+      for (let n = 1; taken.has(name); n++) name = `Document${n}.docx`;
+      items = [{ name, created: true }, ...items];
+      grid.scrollTop = 0;
+      render();
+      status(`${name} created`);
+      window.open(`word.html?file=${encodeURIComponent(name)}`, '_blank');
+    });
+    item('Excel workbook', () => status('Excel: not in this demo'));
+    document.body.appendChild(menu);
+  };
+  document.addEventListener('click', closeMenu);
+  addEventListener('storage', (e) => {
+    if (e.key !== 'renamed' || !e.newValue) return;
+    const { from, to } = JSON.parse(e.newValue);
+    items = items.map((i) => (i.name === from ? { ...i, name: to } : i));
+    render();
+  });
   document.getElementById('download').onclick = () => status(`Downloading ${selected}`);
   document.getElementById('noop').onclick = () => {};
 

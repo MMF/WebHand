@@ -111,3 +111,22 @@ test('benchmark (phase 3): "open the Security folder" in a virtualized SPA list,
   // It must not have opened anything else on the way.
   expect(cards.filter((c) => c.startsWith('click')).length).toBeLessThanOrEqual(3);
 });
+
+test('real model: "create a new word file named "My Big Test"" → one file, new tab used, renamed, done', async ({ context, worker, extensionId }) => {
+  await worker.evaluate(() => chrome.storage.local.set({ sitePermissions: { '127.0.0.1': 'auto' } }));
+  await useProvider(worker, BASE, model);
+  const { page, panel } = await openPanelFor(context, worker, extensionId, `${fixtures.url}/sharepoint.html`);
+  const box = panel.getByRole('textbox', { name: 'Message' });
+  await box.fill('create a new word file named "My Big Test"');
+  await box.press('Enter');
+  await expect(panel.getByRole('button', { name: 'Send' })).toBeVisible({ timeout: 220_000 });
+  const cards = await panel.getByTestId('tool-card').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-tool')}:${e.getAttribute('data-status')}`));
+  console.log(`tool calls: ${cards.join(' → ')}`);
+  const word = context.pages().find((p) => p.url().includes('word.html'));
+  expect(word, 'Word opened in a new tab').toBeTruthy();
+  await expect(word!).toHaveTitle('My Big Test.docx - Word');
+  await expect(page.getByRole('button', { name: /^Document\d*\.docx$/ })).toHaveCount(0); // no stray, unrenamed copies
+  await expect(page.getByRole('button', { name: 'My Big Test.docx', exact: true })).toHaveCount(1);
+  expect(cards).toContain('switch_tab:done');
+  await expect(panel.getByTestId('result-card')).toContainText(/My Big Test/); // finished with done
+});

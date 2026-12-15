@@ -12,6 +12,8 @@ export interface TaskState {
   messages: ChatMessage[];
   step: number;
   tabId: number | null;
+  /** All of the agent's tabs (start tab + tabs its actions opened). */
+  agentTabs?: number[];
   /** Ids of tool results that carry a full page outline (for compaction). */
   pageStateIds: string[];
   /** Compact one-line versions of tool results, by tool-call id. */
