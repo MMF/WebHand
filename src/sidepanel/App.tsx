@@ -1,10 +1,12 @@
 import { isLocalUrl, presetFor } from '../providers/presets';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComposeRequest } from '../background/contextMenu';
+import type { Conversation } from '../shared/historyStore';
 import { getRecording, stepsToText } from '../shared/recordings';
 import { expandShortcut, parseSlash } from '../shared/shortcuts';
 import { HistoryView } from './components/HistoryView';
 import { SaveRecording } from './components/SaveRecording';
+import { useOpenRun } from './hooks/useOpenRun';
 import { useCompose } from './hooks/useCompose';
 import { useRecordingState } from './hooks/useRecordingState';
 import { useShortcuts } from './hooks/useShortcuts';
@@ -82,6 +84,15 @@ export function App() {
   // Wait for settings: a panel opened by the menu gets the request before they load.
   useCompose(onCompose, settings !== null && settings !== undefined);
 
+  const openRun = useCallback(
+    (c: Conversation) => {
+      chat.open(c);
+      setShowHistory(false);
+    },
+    [chat.open],
+  );
+  useOpenRun(openRun, chat.loaded && !busy);
+
   // Follow the stream unless the user scrolled up to read.
   useEffect(() => {
     const el = scroller.current;
@@ -137,10 +148,7 @@ export function App() {
       {showHistory && (
         <HistoryView
           currentId={chat.conversationId}
-          onOpen={(c) => {
-            chat.open(c);
-            setShowHistory(false);
-          }}
+          onOpen={openRun}
           onClose={() => setShowHistory(false)}
         />
       )}

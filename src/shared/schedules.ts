@@ -16,7 +16,14 @@ export interface Schedule {
   enabled: boolean;
   lastRun?: number;
   lastStatus?: 'ok' | 'error' | 'needs-you';
-  lastSummary?: string;
+  /** The answer of the last run (or why it failed), as in its notification. */
+  lastAnswer?: string;
+}
+
+/** An answer as a notification shows it: its first two lines, without blank lines or code fences. */
+export function shortAnswer(answer: string | undefined): string {
+  const lines = (answer ?? '').split('\n').map((l) => l.trim());
+  return lines.filter((l) => l && !l.startsWith('```')).slice(0, 2).join('\n');
 }
 
 const KEY = 'schedules';

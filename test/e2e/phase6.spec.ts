@@ -150,7 +150,7 @@ test('scheduled task: "Run now" runs unattended in a background tab, approvals a
   ollama.script([
     { calls: [{ name: 'type', args: { ref: { $ref: 'textbox "Full name"' }, text: 'Grace' } }] },
     { calls: [{ name: 'ask_user', args: { question: 'Which email?' } }] },
-    { calls: [{ name: 'done', args: { summary: 'Could not fill the name: it needs approval.' } }] },
+    { calls: [{ name: 'done', args: { summary: 'Tried to type the name; it needs approval.', result: 'Could not fill the name.' } }] },
   ]);
   const options = await context.newPage();
   await options.goto(`chrome-extension://${extensionId}/src/options/index.html#schedules`);
@@ -219,4 +219,54 @@ test('tools: notes survive as a block, select_text, clipboard_write, bookmarks, 
   expect(extractReq.format).toEqual({ type: 'object', properties: { title: { type: 'string' } }, required: ['title'] });
   expect(extractReq.tools ?? []).toHaveLength(0);
   expect(lastToolMsg(8)).toContain('"title": "Why local models matter"');
+});
+
+test('scheduled task: the notification is the answer alone, in the format asked for; clicking it opens the run', async ({ context, worker, extensionId }) => {
+  await useProvider(worker, ollama.url, 'fake-agent:8b');
+  const summary = 'Searched Google for NVDA stock price and read the quote card: NVDA $120.97 (-2.65 / -2.14%) as of Dec 15, 3:06 PM EST.';
+  const line = 'NVDA $120.97 (-2.65 / -2.14%) as of Dec 15, 3:06 PM EST';
+  await worker.evaluate(
+    (url) => {
+      const g = globalThis as unknown as { notes: { id: string; title?: string; message?: string }[] };
+      g.notes = [];
+      chrome.notifications.create = ((id: string, o: { title?: string; message?: string }) => {
+        g.notes.push({ id, title: o.title, message: o.message });
+        return Promise.resolve(id);
+      }) as unknown as typeof chrome.notifications.create;
+      return chrome.storage.local.set({
+        schedules: [{ id: 'nvda', name: 'NVDA price', prompt: 'Get the NVDA price. Reply with exactly one line: "NVDA $<price> (<change> / <percent>) as of <time>"', url, repeat: 'daily', start: new Date(Date.now() + 3_600_000).toISOString(), enabled: true }],
+      });
+    },
+    `${fixtures.url}/article.html`,
+  );
+  // As in the real run, the model first gives only the summary.
+  ollama.script([{ calls: [{ name: 'done', args: { summary } }] }, { calls: [{ name: 'done', args: { summary, result: `${line}\n` } }] }]);
+  const options = await context.newPage();
+  await options.goto(`chrome-extension://${extensionId}/src/options/index.html#schedules`);
+  await options.getByRole('button', { name: 'Run now' }).click();
+  await expect(options.getByTestId('schedule-last')).toContainText(`ok · ${line}`, { timeout: 20_000 });
+  await expect(options.getByTestId('schedule-last')).not.toContainText('Searched Google');
+
+  const notes = () => worker.evaluate(() => (globalThis as unknown as { notes: { id: string; title?: string; message?: string }[] }).notes);
+  await expect.poll(async () => (await notes()).length).toBe(1);
+  const [note] = await notes();
+  expect(note).toMatchObject({ title: 'NVDA price', message: line });
+  expect(note!.message).toMatch(/^NVDA \$\d+\.\d{2} \([+-][\d.]+ \/ [+-][\d.]+%\) as of .+$/);
+  expect(ollama.requests[0]!.messages[0]!.content).toContain('Your answer must be ONLY the requested output, with no preamble about what you did.');
+  expect(lastToolMsg(1)).toContain('Call done again with the answer to their request in "result"');
+
+  // An automated click carries no user gesture, so Chrome refuses the side panel and the run opens in its own window.
+  const opened = context.waitForEvent('page');
+  await worker.evaluate((id) => (chrome.notifications.onClicked as unknown as { dispatch(id: string): void }).dispatch(id), note!.id);
+  const run = await opened;
+  await expect(run.getByTestId('result-card')).toContainText(line);
+  await expect(run.getByTestId('result-card')).toContainText('Searched Google'); // the summary is kept in the run's details
+
+  // A panel that is already open takes the request from session storage.
+  const { panel } = await openPanelFor(context, worker, extensionId, `${fixtures.url}/forms.html`);
+  await worker.evaluate(
+    ({ conversationId, windowId }) => chrome.storage.session.set({ 'panel/openRun': { conversationId, windowId, at: Date.now() } }),
+    { conversationId: note!.id.split('|')[2]!, windowId: Number(new URL(panel.url()).searchParams.get('window')) },
+  );
+  await expect(panel.getByTestId('result-card')).toContainText(line);
 });

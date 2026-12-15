@@ -248,7 +248,7 @@ Other behaviour around actions:
 | **"/" shortcuts** | Saved prompts with autocomplete: `/summarize in French` |
 | **⏺ Record a workflow** | Do the task once yourself. WebHand saves the steps (by role and name, with thumbnails) as a shortcut, and the agent follows them as a guide, adapting if the page changed |
 | **History** 🕘 | Every chat is saved locally (IndexedDB). Search, reopen, export as Markdown or JSON |
-| **Scheduled tasks** | A prompt or shortcut, run once, hourly, daily or weekly, in a background tab |
+| **Scheduled tasks** | A prompt or shortcut, run once, hourly, daily or weekly, in a background tab. The notification shows just the answer (first two lines); click it to open the run |
 | **Right-click menu** | "Ask WebHand about this page / selection / image", "Summarize this page" |
 | **Resume** | If Chrome suspends the worker mid-task, a banner offers Resume |
 

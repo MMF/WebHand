@@ -54,3 +54,9 @@ it('the prompt carries the rule, in Page Q&A too, and the tab limit', () => {
   }
   expect(buildSystemPrompt({ tools: TOOLS, vision: false, canAct: true, maxTabs: 4 })).toContain('You may have 4 tabs open at once');
 });
+
+it('only scheduled runs get the answer-only rule', () => {
+  const rule = 'Your answer must be ONLY the requested output, with no preamble about what you did.';
+  expect(buildSystemPrompt({ tools: TOOLS, vision: false, canAct: true, unattended: true })).toContain(rule);
+  expect(buildSystemPrompt({ tools: TOOLS, vision: false, canAct: true })).not.toContain(rule);
+});

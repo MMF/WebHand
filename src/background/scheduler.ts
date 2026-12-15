@@ -6,16 +6,19 @@
  */
 import { runTurn, type TurnInput } from '../agent/loop';
 import type { UIMessage } from '../shared/chat';
-import { applyWorkerEvent, messageText } from '../shared/chatReducer';
+import { applyWorkerEvent } from '../shared/chatReducer';
 import { toLPError } from '../shared/errors';
 import { saveConversation } from '../shared/historyStore';
 import { getRecording, stepsToText } from '../shared/recordings';
-import { getSchedules, nextRun, onSchedulesChanged, updateSchedule, type Schedule } from '../shared/schedules';
+import { getSchedules, nextRun, onSchedulesChanged, shortAnswer, updateSchedule, type Schedule } from '../shared/schedules';
 import { getSettings } from '../shared/settings';
 import { expandShortcut, getShortcuts, parseSlash } from '../shared/shortcuts';
+import { OPEN_RUN_KEY, type OpenRunRequest } from '../shared/openRun';
 import { newId } from '../ui/format';
 
 const PREFIX = 'schedule:';
+/** Notification ids: RUN|<window id>|<conversation id>, so a click needs no lookup. */
+const RUN = 'schedule-run';
 const running = new Set<string>();
 
 export async function syncAlarms(): Promise<void> {
@@ -85,26 +88,31 @@ export async function runSchedule(id: string): Promise<void> {
       ...(tabId !== undefined ? { tabId } : { noTab: true }),
     };
     const signal = AbortSignal.timeout(10 * 60_000);
+    let outcome: { answer?: string; unconfirmed?: boolean } = {};
     try {
       if (!settings.defaultModel) throw new Error('No default model is set in WebHand settings.');
-      await runTurn(input, signal, (msg) => (conv = applyWorkerEvent(conv, msg)));
+      await runTurn(input, signal, (msg) => {
+        conv = applyWorkerEvent(conv, msg);
+        if (msg.type === 'chat/done') outcome = msg;
+      });
     } catch (err) {
       conv = applyWorkerEvent(conv, { type: 'chat/error', requestId: reply.id, error: toLPError(err) });
     }
     const last = conv.at(-1);
     const tools = (last?.parts ?? []).flatMap((p) => (p.kind === 'tool' ? [p.tool] : []));
-    const final = tools.find((t) => t.final)?.final;
     const needsYou = tools.some((t) => t.status === 'denied');
     const status: Schedule['lastStatus'] = last?.error ? 'error' : needsYou ? 'needs-you' : 'ok';
-    const summary = last?.error ? `Failed: ${last.error.message}` : (final?.summary ?? (last ? messageText(last).slice(0, 300) : '')) || 'Finished.';
-    await saveConversation({ id: `sched-${s.id}-${Date.now()}`, messages: conv, source: 'schedule', scheduleName: s.name });
-    await updateSchedule(s.id, { lastRun: Date.now(), lastStatus: status, lastSummary: summary, ...(s.repeat === 'once' ? { enabled: false } : {}) });
+    // The answer alone: what the agent did is in History.
+    const answer = `${outcome.unconfirmed ? 'Not confirmed: ' : ''}${shortAnswer(outcome.answer) || 'Finished without an answer. Open the run in History for details.'}`;
+    const convId = `sched-${s.id}-${Date.now()}`;
+    await saveConversation({ id: convId, messages: conv, source: 'schedule', scheduleName: s.name });
+    await updateSchedule(s.id, { lastRun: Date.now(), lastStatus: status, lastAnswer: last?.error ? last.error.message : answer, ...(s.repeat === 'once' ? { enabled: false } : {}) });
     await chrome.notifications
-      .create(`${PREFIX}${s.id}:${Date.now()}`, {
+      .create(`${RUN}|${windowId ?? ''}|${convId}`, {
         type: 'basic',
         iconUrl: chrome.runtime.getURL('icons/icon-128.png'),
-        title: `WebHand · ${s.name}${status === 'needs-you' ? ' (needs you)' : status === 'error' ? ' (failed)' : ''}`,
-        message: summary.slice(0, 250),
+        title: s.name,
+        message: last?.error ? `Failed: ${last.error.message}` : `${needsYou ? 'Needs you: ' : ''}${answer}`,
       })
       .catch(() => {});
   } finally {
@@ -114,6 +122,28 @@ export async function runSchedule(id: string): Promise<void> {
     await syncAlarms();
   }
 }
+
+/** Clicking a run's notification opens that run in the side panel. */
+chrome.notifications.onClicked.addListener((id) => {
+  const [kind, win, conversationId] = id.split('|');
+  if (kind !== RUN || !conversationId) return;
+  const windowId = Number(win) || chrome.windows.WINDOW_ID_NONE;
+  // Must run synchronously inside the click's user gesture.
+  const opened = chrome.sidePanel.open({ windowId }).then(() => true, () => false);
+  void (async () => {
+    void chrome.notifications.clear(id);
+    if (await opened) {
+      const req: OpenRunRequest = { conversationId, windowId, at: Date.now() };
+      await chrome.storage.session.set({ [OPEN_RUN_KEY]: req });
+      await chrome.windows.update(windowId, { focused: true });
+      return;
+    }
+    // That window is gone: show the run in a window of its own.
+    const normal = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
+    const query = new URLSearchParams({ run: conversationId, ...(normal?.id !== undefined ? { window: String(normal.id) } : {}) });
+    await chrome.windows.create({ url: chrome.runtime.getURL(`src/sidepanel/index.html?${query}`), type: 'popup', width: 420, height: 760 });
+  })();
+});
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name.startsWith(PREFIX)) void runSchedule(alarm.name.slice(PREFIX.length));

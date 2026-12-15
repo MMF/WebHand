@@ -3,7 +3,7 @@ import type { UIMessage } from '../../src/shared/chat';
 import { applyWorkerEvent, messageText } from '../../src/shared/chatReducer';
 import { filterConversations, titleFor, toMarkdown, type Conversation } from '../../src/shared/historyStore';
 import { addStep, stepsToText, type RecordedStep } from '../../src/shared/recordings';
-import { describeRepeat, nextRun } from '../../src/shared/schedules';
+import { describeRepeat, nextRun, shortAnswer } from '../../src/shared/schedules';
 import { expandShortcut, normalizeName, parseSlash, suggest, type Shortcut } from '../../src/shared/shortcuts';
 import { validateArgs, validateValue } from '../../src/shared/validate';
 
@@ -147,5 +147,15 @@ describe('extract_data schema checks', () => {
   it('a schema argument sent as an object is accepted as JSON text', () => {
     const r = validateArgs({ type: 'object', properties: { schema: { type: 'string', format: 'json' } }, required: ['schema'] }, { schema: { type: 'object', properties: {} } });
     expect(r).toEqual({ ok: true, value: { schema: '{"type":"object","properties":{}}' } });
+  });
+});
+
+describe('shortAnswer (scheduled run notifications)', () => {
+  it('keeps a one-line answer as it is', () => {
+    expect(shortAnswer('  NVDA $120.97 (-2.65 / -2.14%)\n')).toBe('NVDA $120.97 (-2.65 / -2.14%)');
+  });
+  it('keeps the first two lines, without blank lines and code fences', () => {
+    expect(shortAnswer('```\na\n\nb\nc\n```')).toBe('a\nb');
+    expect(shortAnswer(undefined)).toBe('');
   });
 });

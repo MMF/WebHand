@@ -76,7 +76,7 @@ export type ToolResult =
       /** Tabs this call closed, confirmed gone (evidence for claimGuard). */
       closedTabs?: number;
       /** done: the task is finished; end the loop. */
-      final?: { summary: string; result?: string };
+      final?: { summary: string; result?: string; unconfirmed?: boolean };
       /** update_plan: the new checklist. */
       plan?: PlanStep[];
     }

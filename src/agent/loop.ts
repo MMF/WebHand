@@ -203,8 +203,8 @@ async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSi
   };
 }
 
-function systemPrompt(env: Env): string {
-  const base = buildSystemPrompt({ tools: env.tools, vision: env.vision, describedImages: env.look !== null, canAct: env.tabs !== null && env.tools !== QA_TOOLS, maxTabs: env.settings.maxAgentTabs });
+function systemPrompt(env: Env, unattended = false): string {
+  const base = buildSystemPrompt({ tools: env.tools, vision: env.vision, describedImages: env.look !== null, canAct: env.tabs !== null && env.tools !== QA_TOOLS, maxTabs: env.settings.maxAgentTabs, unattended });
   return env.fallback ? `${base}\n\n${fallbackInstructions(env.tools.map((t) => ({ name: t.name, description: t.description, schema: t.schema })))}` : base;
 }
 
@@ -247,7 +247,7 @@ export async function runTurn(input: TurnInput, signal: AbortSignal, send: Send)
     requestId,
     input: { ...input, history: [] }, // history lives in `messages`
     messages: [
-      { role: 'system', content: systemPrompt(env) },
+      { role: 'system', content: systemPrompt(env, input.unattended) },
       ...input.history,
       {
         role: 'user',
@@ -279,7 +279,7 @@ export async function resumeTask(state: TaskState, signal: AbortSignal, send: Se
     if (!t) throw new WebHandError({ code: 'NO_TAB', message: 'The tab this task was working in has been closed, so it cannot resume.' });
   }
   const env = await createEnv(state.input, state.tabId, signal);
-  state.messages[0] = { role: 'system', content: systemPrompt(env) };
+  state.messages[0] = { role: 'system', content: systemPrompt(env, state.input.unattended) };
   state.messages.push({
     role: 'user',
     content: 'WebHand was interrupted (the browser suspended it) and has now resumed. Continue the task from where you left off. The page may have changed: call read_page first if you need fresh refs.',
@@ -318,6 +318,8 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
   const evidence: Evidence = state.evidence ?? noEvidence();
   /** A claim no tool result backs up is sent back once, then shown with a warning. */
   let claimReturned = false;
+  /** Scheduled run: done came without the answer the user is waiting for; asked for once. */
+  let answerRequested = false;
   const unproven = async (text: string, report: boolean): Promise<string | null> => {
     const owned = env.tabs ? await env.tabs.list() : [];
     const titles = (owner: 'opened' | 'unknown') => owned.filter((t) => t.owner === owner).map((t) => t.title || t.url);
@@ -393,7 +395,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
       } catch (err) {
         if (err instanceof WebHandError && err.code === 'NO_TOOL_SUPPORT' && !env.fallback) {
           env.fallback = true;
-          messages[0] = { role: 'system', content: systemPrompt(env) };
+          messages[0] = { role: 'system', content: systemPrompt(env, input.unattended) };
           state.step--;
           continue;
         }
@@ -434,7 +436,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
             continue;
           }
           if (problem) send({ type: 'chat/delta', requestId, content: `\n\n${unconfirmed(problem)}` });
-          await finish();
+          await finish({ answer: said, unconfirmed: problem !== null });
           return;
         }
       }
@@ -455,7 +457,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
           for (const rest of calls.slice(i + 1)) {
             send({ type: 'chat/tool', requestId, tool: { id: `${requestId}:${step}:${rest.id}`, name: rest.name, args: rest.arguments, status: 'skipped', note: 'Not run: the task was already finished.' } });
           }
-          await finish();
+          await finish({ answer: result.final.result, unconfirmed: result.final.unconfirmed });
           return;
         }
         const toolMsg: ChatMessage = fallbackCalls
@@ -500,7 +502,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     if (left.length) send({ type: 'task/tabs', requestId, open: left.map(({ title, url }) => ({ title, url })) });
   }
 
-  async function finish(): Promise<void> {
+  async function finish(outcome: { answer?: string; unconfirmed?: boolean } = {}): Promise<void> {
     if (limits.loaded === undefined) {
       // The model was loaded by this request: record what Ollama actually allocated.
       limits.loaded = await provider.loadedContext?.(input.model, AbortSignal.timeout(3000));
@@ -514,7 +516,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     total.contextWindow = budget.tokens;
     total.contextNote = `Context ${budget.tokens} tokens = smallest of ${parts.join(', ')}.${trims.length ? ` To fit: ${trims.join(', ')}.` : ''}`;
     await taskStore.clear(requestId);
-    send({ type: 'chat/done', requestId, stats: total });
+    send({ type: 'chat/done', requestId, stats: total, ...(outcome.answer?.trim() ? { answer: outcome.answer.trim() } : {}), ...(outcome.unconfirmed ? { unconfirmed: true } : {}) });
   }
 
   /** Validate → site mode → loop check → approval → execute, reporting each stage to the panel. */
@@ -541,13 +543,26 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     const tabs = env.tabs;
     if (!tabs) return fail({ code: 'NO_TAB', message: 'There is no tab to work with.' });
     const { page, act } = tabs.drv();
+    let unconfirmedDone = false;
     if (tool.name === 'done') {
-      const problem = await unproven(String(args.value.summary), true);
+      const answer = typeof args.value.result === 'string' ? args.value.result.trim() : '';
+      if (input.unattended && !answer && !answerRequested) {
+        answerRequested = true;
+        return fail(
+          { code: 'UNKNOWN', message: 'Not finished yet: this is a scheduled run, and the user is shown only "result". Call done again with the answer to their request in "result", in the format they asked for. "summary" goes to the log.' },
+          'error',
+          'Asked for the answer itself',
+        );
+      }
+      const problem = (await unproven(String(args.value.summary), true)) ?? (answer ? await unproven(answer, false) : null);
       if (problem && !claimReturned) {
         claimReturned = true;
         return fail({ code: 'UNKNOWN', message: claimFeedback(problem) }, 'error', 'Not accepted: no tool result backs this up');
       }
-      if (problem) args.value.summary = `${String(args.value.summary)}\n\n${unconfirmed(problem)}`;
+      if (problem) {
+        unconfirmedDone = true;
+        args.value.summary = `${String(args.value.summary)}\n\n${unconfirmed(problem)}`;
+      }
     }
 
     const ctx: ToolContext = {
@@ -691,6 +706,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
       if (signal.aborted) throw stoppedError();
       const openedBefore = tabs.opened;
       result = await tool.execute(args.value, ctx);
+      if (result.ok && result.final && unconfirmedDone) result.final.unconfirmed = true;
       if (result.ok) addEvidence(evidence, tool.name, result);
       // Pages can open tabs on a click, so the limit can't stop those: tell the model.
       if (result.ok && isAction && tabs.opened > openedBefore) {

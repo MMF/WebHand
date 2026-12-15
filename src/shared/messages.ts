@@ -30,7 +30,8 @@ export type WorkerToPanel =
   | { type: 'chat/delta'; requestId: string; content?: string; thinking?: string }
   | { type: 'chat/context'; requestId: string; context: PageContextView }
   | { type: 'chat/tool'; requestId: string; tool: ToolCallView }
-  | { type: 'chat/done'; requestId: string; stats: ChatStats }
+  /** answer: the answer alone, without what the agent did. unconfirmed: it claims something no tool result shows. */
+  | { type: 'chat/done'; requestId: string; stats: ChatStats; answer?: string; unconfirmed?: boolean }
   | { type: 'chat/error'; requestId: string; error: LPError }
   /** Tabs the task opened that are open now. closed: how many a "Close them" click closed. */
   | { type: 'task/tabs'; requestId: string; open: { title: string; url: string }[]; closed?: number }

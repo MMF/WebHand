@@ -115,12 +115,12 @@ export function SchedulesSection() {
                     {s.url ? ` · ${s.url}` : ''}
                   </div>
                   {s.lastRun && (
-                    <div className="text-xs" data-testid="schedule-last">
+                    <div className="text-xs whitespace-pre-line" data-testid="schedule-last">
                       Last run {new Date(s.lastRun).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}:{' '}
                       <span className={s.lastStatus === 'ok' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}>
                         {s.lastStatus === 'needs-you' ? 'needs you' : s.lastStatus}
-                      </span>{' '}
-                      · {s.lastSummary}
+                      </span>
+                      {s.lastAnswer && ` · ${s.lastAnswer}`}
                     </div>
                   )}
                 </div>
