@@ -66,7 +66,7 @@ export const DEFAULT_SETTINGS: Settings = {
   visionOverrides: {},
   temperature: 0.2,
   numCtx: 16384,
-  maxSteps: 30,
+  maxSteps: 500,
   maxAgentTabs: 6,
   screenshotMaxWidth: 1280,
   thinkLevel: 'low',
