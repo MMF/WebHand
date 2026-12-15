@@ -84,10 +84,10 @@ export function Header({ models, model, loading, onModel, onRefresh, onNewChat, 
           <path d="M10 4v12M4 10h12" strokeLinecap="round" />
         </svg>
       </button>
-      <button type="button" className={iconBtn} title="Options" onClick={() => openOptions()}>
+      <button type="button" className={iconBtn} title="Settings" aria-label="Settings" onClick={() => openOptions()}>
         <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6">
           <circle cx="10" cy="10" r="2.5" />
-          <path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4" strokeLinecap="round" />
+          <path d="M8.5 4.3L8.7 2.1L11.3 2.1L11.5 4.3L13.0 4.9L14.7 3.5L16.5 5.3L15.1 7.0L15.7 8.5L17.9 8.7L17.9 11.3L15.7 11.5L15.1 13.0L16.5 14.7L14.7 16.5L13.0 15.1L11.5 15.7L11.3 17.9L8.7 17.9L8.5 15.7L7.0 15.1L5.3 16.5L3.5 14.7L4.9 13.0L4.3 11.5L2.1 11.3L2.1 8.7L4.3 8.5L4.9 7.0L3.5 5.3L5.3 3.5L7.0 4.9Z" strokeLinejoin="round" />
         </svg>
       </button>
     </header>
