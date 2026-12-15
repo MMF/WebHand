@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { deleteShortcut, getShortcuts, normalizeName, onShortcutsChanged, upsertShortcut, type Shortcut } from '../../shared/shortcuts';
 import { newId } from '../../ui/format';
-import { input } from '../ui';
+import { btn, input } from '../ui';
 
-const btn = 'rounded-md px-2.5 py-1 text-xs font-medium';
 
 function Editor({ initial, onDone }: { initial: Shortcut | null; onDone: () => void }) {
   const [name, setName] = useState(initial?.name ?? '');
@@ -25,7 +24,7 @@ function Editor({ initial, onDone }: { initial: Shortcut | null; onDone: () => v
     }
   };
   return (
-    <div className="space-y-2 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800" data-testid="shortcut-editor">
+    <div className="space-y-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800" data-testid="shortcut-editor">
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <label className="block">
           <span className="mb-1 block text-xs text-zinc-500">Name (type /name in the panel)</span>
@@ -43,10 +42,10 @@ function Editor({ initial, onDone }: { initial: Shortcut | null; onDone: () => v
       {initial?.recordingId && <p className="text-xs text-zinc-500">⏺ Includes a recorded workflow (see Recordings) as a guide.</p>}
       {error && <p className="text-xs text-red-600">{error}</p>}
       <div className="flex gap-2">
-        <button type="button" className={`${btn} bg-indigo-600 text-white`} onClick={() => void save()}>
+        <button type="button" className={btn.primary} onClick={() => void save()}>
           Save shortcut
         </button>
-        <button type="button" className={`${btn} text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800`} onClick={onDone}>
+        <button type="button" className={btn.ghost} onClick={onDone}>
           Cancel
         </button>
       </div>
@@ -68,17 +67,17 @@ export function ShortcutsSection() {
       {list.length > 0 && (
         <ul className="divide-y divide-zinc-200 dark:divide-zinc-800" data-testid="shortcut-list">
           {list.map((s) => (
-            <li key={s.id} className="flex items-start gap-3 py-2">
+            <li key={s.id} className="flex items-start gap-2 py-3 first:pt-0">
               <div className="min-w-0 flex-1">
                 <div className="font-mono font-medium">
                   /{s.name} {s.recordingId && <span title="Recorded workflow">⏺</span>}
                 </div>
                 <div className="truncate text-xs text-zinc-500">{s.prompt}</div>
               </div>
-              <button type="button" className={`${btn} text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950`} onClick={() => setEditing(s)}>
+              <button type="button" className={btn.accent} onClick={() => setEditing(s)}>
                 Edit
               </button>
-              <button type="button" aria-label={`Delete /${s.name}`} className={`${btn} text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950`} onClick={() => void deleteShortcut(s.id)}>
+              <button type="button" aria-label={`Delete /${s.name}`} className={btn.danger} onClick={() => void deleteShortcut(s.id)}>
                 Delete
               </button>
             </li>
@@ -88,7 +87,7 @@ export function ShortcutsSection() {
       {editing ? (
         <Editor key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? null : editing} onDone={() => setEditing(null)} />
       ) : (
-        <button type="button" className={`${btn} border border-zinc-300 dark:border-zinc-700`} onClick={() => setEditing('new')}>
+        <button type="button" className={btn.secondary} onClick={() => setEditing('new')}>
           New shortcut
         </button>
       )}

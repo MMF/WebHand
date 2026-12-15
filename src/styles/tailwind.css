@@ -14,6 +14,18 @@ body {
   @apply bg-white text-[13px] text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
 }
 
+/* A checkbox drawn as an on/off switch */
+.switch {
+  @apply relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-zinc-300 transition-colors checked:bg-indigo-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:bg-zinc-700 dark:checked:bg-indigo-500;
+}
+.switch::after {
+  content: '';
+  @apply absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform;
+}
+.switch:checked::after {
+  @apply translate-x-4;
+}
+
 /* Rendered model markdown */
 .md > * + * {
   @apply mt-2;

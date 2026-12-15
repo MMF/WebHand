@@ -5,7 +5,7 @@ function Cmd({ children }: { children: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="group relative">
-      <pre className="overflow-x-auto rounded-md bg-zinc-900 p-2.5 pr-14 font-mono text-[12px] leading-relaxed text-zinc-100">
+      <pre className="overflow-x-auto rounded-lg bg-zinc-900 p-3 pr-14 font-mono text-[12px] leading-relaxed text-zinc-100">
         {children}
       </pre>
       <button
@@ -120,7 +120,7 @@ export function SetupHelp({ highlight }: { highlight: string }) {
           )}
         </div>
         <p className="mt-3 text-xs text-zinc-500">
-          Then press <span className="font-medium">Test connection</span> above. WebHand’s extension ID is fixed:{' '}
+          Then press <a href="#provider" className="font-medium text-indigo-600 hover:underline dark:text-indigo-400">Test connection</a>. WebHand’s extension ID is fixed:{' '}
           <code className="font-mono text-zinc-700 dark:text-zinc-300" data-testid="extension-id">{EXTENSION_ID}</code>. It stays the
           same wherever you load <code className="font-mono">dist/</code> from, so you only set this once.
         </p>
@@ -135,7 +135,7 @@ export function SetupHelp({ highlight }: { highlight: string }) {
       <section>
         <h3 className="font-semibold">Using LM Studio, llama.cpp or vLLM instead</h3>
         <p className="mt-1 text-zinc-600 dark:text-zinc-400">
-          Choose <span className="font-medium">OpenAI-compatible</span> above and set the base URL, e.g.{' '}
+          Under <a href="#provider" className="font-medium text-indigo-600 hover:underline dark:text-indigo-400">Model server</a>, choose your server and set the base URL, e.g.{' '}
           <code className="font-mono">http://localhost:1234/v1</code> (LM Studio),{' '}
           <code className="font-mono">http://localhost:8080/v1</code> (llama.cpp server) or{' '}
           <code className="font-mono">http://localhost:8000/v1</code> (vLLM). For tool calling with llama.cpp, start

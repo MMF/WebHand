@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getSiteModes, onSiteModesChanged, SITE_MODE_LABELS, setSiteMode, type SiteMode, type SiteModes } from '../../shared/permissions';
-import { input } from '../ui';
+import { btn, input } from '../ui';
 
 /** Per-site permissions (saved immediately, independent of the Save button). */
 export function SitesSection() {
@@ -42,7 +42,7 @@ export function SitesSection() {
                   </select>
                 </td>
                 <td className="py-1.5 text-right">
-                  <button type="button" className="text-zinc-500 hover:text-red-600" onClick={() => void setSiteMode(h, null)}>
+                  <button type="button" className={btn.danger} onClick={() => void setSiteMode(h, null)}>
                     Remove
                   </button>
                 </td>
@@ -60,7 +60,7 @@ export function SitesSection() {
             </option>
           ))}
         </select>
-        <button type="button" className="rounded-md bg-indigo-600 px-3 font-medium text-white" onClick={add}>
+        <button type="button" className={btn.primary} onClick={add}>
           Add
         </button>
       </div>

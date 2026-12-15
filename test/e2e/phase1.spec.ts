@@ -73,7 +73,7 @@ test('options page: Test connection reports CORS instead of a false success', as
   await page.goto(`chrome-extension://${extensionId}/src/options/index.html`);
   await page.getByLabel('Base URL').fill(ollama.url);
   await page.getByRole('button', { name: 'Test connection' }).click();
-  await expect(page.getByText('Ollama blocked the extension (CORS)')).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Ollama blocked the extension (CORS)');
   await page.getByText('How to fix this →').click();
   await expect(page).toHaveURL(/#setup-cors$/);
 });

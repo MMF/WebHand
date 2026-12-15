@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { describeRepeat, getSchedules, nextRun, onSchedulesChanged, saveSchedules, type Repeat, type Schedule } from '../../shared/schedules';
 import { newId } from '../../ui/format';
-import { input } from '../ui';
+import { btn, input } from '../ui';
 
-const btn = 'rounded-md px-2.5 py-1 text-xs font-medium';
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /** datetime-local value for a timestamp, in local time. */
@@ -27,7 +26,7 @@ function Editor({ initial, onDone }: { initial: Schedule | null; onDone: () => v
     onDone();
   };
   return (
-    <div className="space-y-2 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800" data-testid="schedule-editor">
+    <div className="space-y-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800" data-testid="schedule-editor">
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <label className="block">
           <span className="mb-1 block text-xs text-zinc-500">Name</span>
@@ -78,10 +77,10 @@ function Editor({ initial, onDone }: { initial: Schedule | null; onDone: () => v
       <p className="text-xs text-zinc-500">Runs without you: anything that needs your approval (or a question) is skipped and reported. Results go to History with a notification.</p>
       {error && <p className="text-xs text-red-600">{error}</p>}
       <div className="flex gap-2">
-        <button type="button" className={`${btn} bg-indigo-600 text-white`} onClick={() => void save()}>
+        <button type="button" className={btn.primary} onClick={() => void save()}>
           Save schedule
         </button>
-        <button type="button" className={`${btn} text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800`} onClick={onDone}>
+        <button type="button" className={btn.ghost} onClick={onDone}>
           Cancel
         </button>
       </div>
@@ -106,8 +105,8 @@ export function SchedulesSection() {
           {list.map((s) => {
             const next = nextRun(s, Date.now());
             return (
-              <li key={s.id} className="flex items-start gap-3 py-2">
-                <input type="checkbox" aria-label={`Enable ${s.name}`} checked={s.enabled} onChange={() => toggle(s)} className="mt-1" />
+              <li key={s.id} className="flex items-start gap-2 py-3 first:pt-0">
+                <input type="checkbox" aria-label={`Enable ${s.name}`} checked={s.enabled} onChange={() => toggle(s)} className="switch mt-0.5 mr-1" />
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">{s.name}</div>
                   <div className="text-xs text-zinc-500">
@@ -125,13 +124,13 @@ export function SchedulesSection() {
                     </div>
                   )}
                 </div>
-                <button type="button" className={`${btn} text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950`} onClick={() => void chrome.runtime.sendMessage({ type: 'schedule/run', id: s.id })}>
+                <button type="button" className={btn.accent} onClick={() => void chrome.runtime.sendMessage({ type: 'schedule/run', id: s.id })}>
                   Run now
                 </button>
-                <button type="button" className={`${btn} text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800`} onClick={() => setEditing(s)}>
+                <button type="button" className={btn.ghost} onClick={() => setEditing(s)}>
                   Edit
                 </button>
-                <button type="button" aria-label={`Delete ${s.name}`} className={`${btn} text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950`} onClick={() => remove(s)}>
+                <button type="button" aria-label={`Delete ${s.name}`} className={btn.danger} onClick={() => remove(s)}>
                   Delete
                 </button>
               </li>
@@ -142,7 +141,7 @@ export function SchedulesSection() {
       {editing ? (
         <Editor key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? null : editing} onDone={() => setEditing(null)} />
       ) : (
-        <button type="button" className={`${btn} border border-zinc-300 dark:border-zinc-700`} onClick={() => setEditing('new')}>
+        <button type="button" className={btn.secondary} onClick={() => setEditing('new')}>
           New scheduled task
         </button>
       )}

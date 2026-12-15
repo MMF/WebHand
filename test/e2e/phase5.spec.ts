@@ -81,7 +81,7 @@ test('"Accepts images" override: forcing No on a vision model stops images being
 test('options: per-model "Accepts images" select shows what the server reported', async ({ context, worker, extensionId }) => {
   await useProvider(worker, ollama.url, 'fake-agent:8b', { visionModel: 'fake-vision:7b' });
   const options = await context.newPage();
-  await options.goto(`chrome-extension://${extensionId}/src/options/index.html`);
+  await options.goto(`chrome-extension://${extensionId}/src/options/index.html#models`);
   const sel = options.getByLabel('Accepts images: fake-agent:8b');
   await expect(sel.locator('option').first()).toHaveText('Auto (detected: yes)');
   await expect(options.getByLabel('Accepts images: fake-vision:7b').locator('option').first()).toHaveText('Auto (detected: yes)');

@@ -6,7 +6,7 @@ import { isLocalUrl, presetById, presetFor, PRESETS } from '../../providers/pres
 import type { ProviderConfig } from '../../shared/settings';
 import { ErrorCallout } from '../../ui/ErrorCallout';
 import { formatBytes } from '../../ui/format';
-import { Field, input } from '../ui';
+import { btn, Field, input } from '../ui';
 
 const CAP_STYLE: Record<string, string> = {
   tools: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
@@ -122,7 +122,7 @@ export function ProviderSection({ provider, onChange, models, onModels, onHelp, 
       </Field>
 
       {!local && (
-        <div role="note" data-testid="cloud-notice" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+        <div role="note" data-testid="cloud-notice" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
           <b>Not local.</b> With {preset.id === 'custom' ? 'this server' : preset.label}, your messages, page outlines and screenshots are sent to that
           provider and handled under its terms and privacy policy. Requests go straight from your browser to the provider; WebHand has no server.
           Usage is billed to your account there.
@@ -166,7 +166,7 @@ export function ProviderSection({ provider, onChange, models, onModels, onHelp, 
           type="button"
           onClick={() => void test()}
           disabled={status === 'testing'}
-          className="rounded-md border border-zinc-300 px-3 py-1.5 font-medium hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+          className={btn.secondary}
         >
           {status === 'testing' ? 'Testing…' : 'Test connection'}
         </button>
@@ -180,7 +180,7 @@ export function ProviderSection({ provider, onChange, models, onModels, onHelp, 
       {error && <ErrorCallout error={error} inOptions onHelp={onHelp} />}
 
       {status === 'ok' && models.length > 0 && (
-        <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+        <ul className="divide-y divide-zinc-200 rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
           {models.map((m) => (
             <li key={m.id} className="flex items-center gap-2 px-3 py-1.5">
               <span className="min-w-0 flex-1 truncate font-mono text-[12px]">{m.id}</span>

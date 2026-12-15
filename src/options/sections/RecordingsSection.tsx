@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { deleteRecording, listRecordings, stepsToText, type Recording } from '../../shared/recordings';
 import { deleteShortcut, getShortcuts } from '../../shared/shortcuts';
+import { btn } from '../ui';
 
 /** Recorded workflows (IndexedDB): review steps and screenshots, delete. */
 export function RecordingsSection() {
@@ -11,7 +12,7 @@ export function RecordingsSection() {
   return (
     <ul className="space-y-3" data-testid="recording-list">
       {list.map((r) => (
-        <li key={r.id} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+        <li key={r.id} className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
           <details>
             <summary className="cursor-pointer">
               <span className="font-mono font-medium">/{r.name}</span> · {r.steps.length} steps · {new Date(r.createdAt).toLocaleString()}
@@ -31,7 +32,7 @@ export function RecordingsSection() {
           </details>
           <button
             type="button"
-            className="mt-2 rounded-md px-2 py-1 text-xs text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950"
+            className={`-ml-3 mt-2 ${btn.danger}`}
             onClick={() =>
               void (async () => {
                 await deleteRecording(r.id);
