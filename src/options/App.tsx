@@ -76,7 +76,9 @@ export function App() {
         <Card id="provider" title="Model server">
           <ProviderSection
             provider={draft.provider}
-            onChange={(provider) => setDraft({ ...draft, provider })}
+            onChange={(provider) => setDraft((d) => (d ? { ...d, provider } : d))}
+            apiKeys={draft.apiKeys}
+            onApiKeys={(apiKeys) => setDraft((d) => (d ? { ...d, apiKeys } : d))}
             models={models}
             onModels={(list, final) => {
               setModels(list);

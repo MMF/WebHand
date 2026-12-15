@@ -1,7 +1,12 @@
 import { WebHandError, type LPError } from '../shared/errors';
 import type { ProviderConfig } from '../shared/settings';
+import { isLocalUrl, presetFor } from './presets';
 
-const NAMES = { ollama: 'Ollama', openai: 'the model server' } as const;
+/** "Ollama", "OpenAI API", or "the model server" for custom servers. */
+export function providerName(config: ProviderConfig): string {
+  const p = presetFor(config);
+  return p.id === 'custom' ? 'the model server' : p.label.replace(/ \(local\)$/, '');
+}
 
 /**
  * fetch() wrapper that turns network and HTTP failures into actionable WebHandErrors.
@@ -27,13 +32,15 @@ export async function request(
 }
 
 export function networkError(config: ProviderConfig, err: unknown): LPError {
-  const name = NAMES[config.type];
+  const name = providerName(config);
   return {
     code: 'PROVIDER_UNREACHABLE',
     message:
       config.type === 'ollama'
         ? `Can't reach Ollama at ${config.baseUrl}. Is it running? Start it with "ollama serve" or open the Ollama app.`
-        : `Can't reach ${name} at ${config.baseUrl}. Check that the server is running and the base URL is right.`,
+        : isLocalUrl(config.baseUrl)
+          ? `Can't reach ${name} at ${config.baseUrl}. Check that the server is running and the base URL is right.`
+          : `Can't reach ${name} at ${config.baseUrl}. Check your internet connection and the base URL.`,
     detail: err instanceof Error ? err.message : String(err),
     help: config.type === 'ollama' ? 'setup-ollama' : 'provider',
   };
@@ -64,10 +71,10 @@ export function httpError(config: ProviderConfig, status: number, body: string):
       help: 'setup-cors',
     };
   }
-  if (config.type === 'openai' && (status === 401 || status === 403)) {
+  if (config.type !== 'ollama' && (status === 401 || status === 403)) {
     return {
       code: 'AUTH_FAILED',
-      message: 'The model server rejected the request. Check the API key in the options page.',
+      message: `${providerName(config)} rejected the request. Check the API key in the options page.`,
       detail,
       help: 'provider',
     };
@@ -86,7 +93,10 @@ export function httpError(config: ProviderConfig, status: number, body: string):
       detail,
     };
   }
-  return { code: 'HTTP_ERROR', message: `The model server returned an error (HTTP ${status}).`, detail };
+  if (status === 429) {
+    return { code: 'HTTP_ERROR', message: `${providerName(config)} is rate-limiting requests (HTTP 429), or the account is out of credit.`, detail };
+  }
+  return { code: 'HTTP_ERROR', message: `${providerName(config)} returned an error (HTTP ${status})${text ? `: ${text.slice(0, 200)}` : '.'}`, detail };
 }
 
 export function badResponse(what: string): WebHandError {

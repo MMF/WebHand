@@ -3,18 +3,23 @@ import { arr, isRecord, num, str } from '../shared/guards';
 import { normalizeBaseUrl, type ProviderConfig } from '../shared/settings';
 import { badResponse, request } from './http';
 import { readSse } from './streams';
-import type { ChatChunk, ChatMessage, ChatRequest, ModelInfo, Provider, ToolCall } from './types';
+import type { Capability, ChatChunk, ChatMessage, ChatRequest, ModelInfo, Provider, ToolCall } from './types';
 
-/** LM Studio, llama.cpp server, vLLM, and anything else that speaks /v1/chat/completions. */
+/** Request fields a server refused, per base URL, so later turns don't send them. */
+const refused = new Map<string, Set<string>>();
+
+/**
+ * Anything that speaks /v1/chat/completions: LM Studio, llama.cpp server, vLLM, and the
+ * OpenAI, DeepSeek, Gemini, Mistral, Groq, xAI and OpenRouter APIs.
+ */
 export class OpenAICompatProvider implements Provider {
   readonly config: ProviderConfig;
   private readonly base: string;
+  private models: ModelInfo[] | undefined;
 
   constructor(config: ProviderConfig) {
     this.config = config;
-    // Accept both "http://host:1234" and "http://host:1234/v1".
-    const b = normalizeBaseUrl(config.baseUrl);
-    this.base = /\/v\d+$/.test(b) ? b : `${b}/v1`;
+    this.base = apiBase(config.baseUrl);
   }
 
   private headers(): Record<string, string> {
@@ -27,36 +32,51 @@ export class OpenAICompatProvider implements Provider {
     const res = await request(this.config, `${this.base}/models`, { headers: this.headers(), signal });
     const json: unknown = await res.json();
     if (!isRecord(json)) throw badResponse('/models is not an object');
-    return arr(json.data)
+    this.models = arr(json.data)
       .filter(isRecord)
-      .map((m): ModelInfo => ({ id: str(m.id) ?? '' }))
-      .filter((m) => m.id && !/embed/i.test(m.id))
+      .map(parseModel)
+      .filter((m) => m.id && !NOT_CHAT.test(m.id))
       .sort((a, b) => a.id.localeCompare(b.id));
+    return this.models;
   }
 
-  async describeModel(id: string): Promise<ModelInfo> {
-    // The OpenAI API has no capability endpoint; capabilities stay unknown.
-    return { id };
+  async describeModel(id: string, signal?: AbortSignal): Promise<ModelInfo> {
+    // Whatever /models reported (context length and capabilities on some servers).
+    try {
+      const list = this.models ?? (await this.listModels(signal));
+      return list.find((m) => m.id === id) ?? { id };
+    } catch {
+      return { id };
+    }
   }
 
   async *chat(req: ChatRequest): AsyncGenerator<ChatChunk, void, undefined> {
-    const res = await request(this.config, `${this.base}/chat/completions`, {
-      method: 'POST',
-      headers: this.headers(),
-      body: JSON.stringify({
+    const skip = refused.get(`${this.base} ${req.model}`) ?? new Set<string>();
+    refused.set(`${this.base} ${req.model}`, skip);
+    let res: Response | undefined;
+    for (let attempt = 0; !res; attempt++) {
+      const body: Record<string, unknown> = {
         model: req.model,
         stream: true,
-        stream_options: { include_usage: true },
-        temperature: req.temperature,
         messages: toOpenAIMessages(req.messages),
         // `think` isn't sent: OpenAI-compatible servers have no common equivalent.
-        ...(req.format ? { response_format: { type: 'json_schema', json_schema: { name: 'data', schema: req.format } } } : {}),
-        ...(req.tools?.length
-          ? { tools: req.tools.map((t) => ({ type: 'function', function: t })) }
-          : {}),
-      }),
-      signal: req.signal,
-    });
+        ...(req.tools?.length ? { tools: req.tools.map((t) => ({ type: 'function', function: t })) } : {}),
+      };
+      if (!skip.has('stream_options')) body.stream_options = { include_usage: true };
+      if (!skip.has('temperature')) body.temperature = req.temperature;
+      if (req.format && !skip.has('response_format')) {
+        body.response_format = skip.has('json_schema') ? { type: 'json_object' } : { type: 'json_schema', json_schema: { name: 'data', schema: req.format } };
+      }
+      try {
+        res = await request(this.config, `${this.base}/chat/completions`, { method: 'POST', headers: this.headers(), body: JSON.stringify(body), signal: req.signal });
+      } catch (err) {
+        // Hosted APIs differ: some reasoning models refuse `temperature`, some servers only
+        // take json_object, some don't know stream_options. Drop what was refused and retry.
+        const field = attempt < 4 && err instanceof WebHandError && err.code === 'HTTP_ERROR' ? refusedField(err.detail ?? '', body) : undefined;
+        if (!field) throw err;
+        skip.add(field);
+      }
+    }
     if (!res.body) throw badResponse('empty body');
 
     const started = Date.now();
@@ -114,6 +134,52 @@ export class OpenAICompatProvider implements Provider {
       },
     };
   }
+}
+
+/** Model ids that aren't chat models (OpenAI lists images, audio and embeddings too). */
+const NOT_CHAT = /embed|whisper|tts|dall-e|moderation|transcribe|realtime|audio|image|search-preview|davinci|babbage|imagen|veo|aqa/i;
+
+/** "http://host:1234" → "http://host:1234/v1"; a URL that already has a path is kept. */
+export function apiBase(baseUrl: string): string {
+  const b = normalizeBaseUrl(baseUrl);
+  try {
+    return new URL(b).pathname.replace(/\/+$/, '') ? b : `${b}/v1`;
+  } catch {
+    return /\/v\d+$/.test(b) ? b : `${b}/v1`;
+  }
+}
+
+/** /models entry → ModelInfo, keeping whatever the server reports about context and features. */
+export function parseModel(m: Record<string, unknown>): ModelInfo {
+  const id = (str(m.id) ?? '').replace(/^models\//, '');
+  const ctx = num(m.context_length) ?? num(m.context_window) ?? num(m.max_context_length) ?? (isRecord(m.top_provider) ? num(m.top_provider.context_length) : undefined);
+  const caps = new Set<Capability>();
+  // OpenRouter
+  const arch = isRecord(m.architecture) ? m.architecture : undefined;
+  if (arch && arr(arch.input_modalities).includes('image')) caps.add('vision');
+  const params = arr(m.supported_parameters);
+  if (params.includes('tools')) caps.add('tools');
+  if (params.includes('reasoning')) caps.add('thinking');
+  // Mistral
+  const mc = isRecord(m.capabilities) ? m.capabilities : undefined;
+  if (mc?.vision === true) caps.add('vision');
+  if (mc?.function_calling === true) caps.add('tools');
+  return {
+    id,
+    ...(ctx ? { contextLength: ctx } : {}),
+    ...(caps.size ? { capabilities: ['completion', ...caps] } : {}),
+  };
+}
+
+/** Which optional field an HTTP 400 complains about, if it's one we can leave out. */
+export function refusedField(detail: string, body: Record<string, unknown>): string | undefined {
+  if (!/HTTP 4(00|22)/.test(detail)) return undefined;
+  if ('temperature' in body && /temperature/i.test(detail)) return 'temperature';
+  if ('stream_options' in body && /stream_options/i.test(detail)) return 'stream_options';
+  if ('response_format' in body && /response_format|json_schema|json schema/i.test(detail)) {
+    return isRecord(body.response_format) && body.response_format.type === 'json_schema' ? 'json_schema' : 'response_format';
+  }
+  return undefined;
 }
 
 function finishCall(c: { id: string; name: string; args: string }, index: number): ToolCall {

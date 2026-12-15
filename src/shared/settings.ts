@@ -1,13 +1,15 @@
 import type { ThinkValue } from '../providers/think';
 
-export type ProviderType = 'ollama' | 'openai';
+export type ProviderType = 'ollama' | 'openai' | 'anthropic';
 
 export interface ProviderConfig {
   type: ProviderType;
   /** e.g. http://localhost:11434 (Ollama) or http://localhost:1234/v1 (LM Studio). */
   baseUrl: string;
-  /** Only for OpenAI-compatible servers that require one. Stored locally only. */
+  /** For hosted APIs and servers that require one. Stored only in this browser. */
   apiKey: string;
+  /** Which entry of the provider list (src/providers/presets.ts) this is. */
+  preset?: string;
 }
 
 export interface Settings {
@@ -41,6 +43,8 @@ export interface Settings {
   allowRunJs: boolean;
   /** Let MCP clients (Claude Code…) drive the browser through the native-messaging bridge. */
   mcpBridge: boolean;
+  /** API keys per provider preset, so switching providers keeps each key. Stored locally only. */
+  apiKeys: Record<string, string>;
 }
 
 export type CursorSpeed = 'slow' | 'normal' | 'fast';
@@ -50,10 +54,11 @@ export const CURSOR_MS: Record<CursorSpeed, number> = { slow: 600, normal: 300, 
 export const DEFAULT_BASE_URLS: Record<ProviderType, string> = {
   ollama: 'http://localhost:11434',
   openai: 'http://localhost:1234/v1',
+  anthropic: 'https://api.anthropic.com',
 };
 
 export const DEFAULT_SETTINGS: Settings = {
-  provider: { type: 'ollama', baseUrl: DEFAULT_BASE_URLS.ollama, apiKey: '' },
+  provider: { type: 'ollama', baseUrl: DEFAULT_BASE_URLS.ollama, apiKey: '', preset: 'ollama' },
   defaultModel: '',
   visionModel: '',
   visionOverrides: {},
@@ -68,6 +73,7 @@ export const DEFAULT_SETTINGS: Settings = {
   cursorSpeed: 'normal',
   allowRunJs: false,
   mcpBridge: false,
+  apiKeys: {},
 };
 
 const KEY = 'settings';

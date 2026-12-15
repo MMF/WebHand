@@ -1,6 +1,6 @@
 import { createProvider } from '../providers';
 import type { ThinkValue } from '../providers/think';
-import type { ChatMessage, ChatStats, ModelInfo, Provider, ToolCall } from '../providers/types';
+import type { ChatMessage, ChatStats, ModelInfo, Provider, ProviderRaw, ToolCall } from '../providers/types';
 import { AgentTabSet } from './agentTabs';
 import { CreationGuard } from './creationGuard';
 import { GifRecorder } from '../background/gifRecorder';
@@ -349,6 +349,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
 
       let content = '';
       let calls: ToolCall[] = [];
+      let raw: ProviderRaw | undefined;
       try {
         for await (const chunk of provider.chat({
           model: input.model,
@@ -367,6 +368,8 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
             send({ type: 'chat/delta', requestId, thinking: chunk.text });
           } else if (chunk.type === 'tool_call') {
             calls.push(chunk.call);
+          } else if (chunk.type === 'raw') {
+            raw = chunk.raw;
           } else {
             total.promptTokens = chunk.stats.promptTokens ?? total.promptTokens;
             total.completionTokens = (total.completionTokens ?? 0) + (chunk.stats.completionTokens ?? 0);
@@ -394,14 +397,14 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
           if (env.fallback && parsed.text) send({ type: 'chat/delta', requestId, content: `${parsed.text}\n\n` });
         } else if (env.fallback && parsed.attempted && parsed.error && !parseRetried) {
           parseRetried = true;
-          messages.push({ role: 'assistant', content });
+          messages.push({ role: 'assistant', content, ...(raw ? { raw } : {}) });
           messages.push({ role: 'user', content: `Your tool call could not be used: ${parsed.error}\nReply again with exactly one \`\`\`json block like {"tool": "click", "args": {"ref": 12}}, or answer without a JSON block if you are done.` });
           continue;
         } else if (acted && !nudged) {
           // Tasks end with done (it shows the verified result); nudge once, then accept text.
           nudged = true;
           if (env.fallback) send({ type: 'chat/delta', requestId, content: parsed.text || content });
-          messages.push({ role: 'assistant', content });
+          messages.push({ role: 'assistant', content, ...(raw ? { raw } : {}) });
           messages.push({ role: 'user', content: 'If the task is complete, call done with a summary of the verified outcome. If you need something from the user, call ask_user. Otherwise continue with the next action.' });
           continue;
         } else {
@@ -411,7 +414,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
         }
       }
 
-      messages.push(fallbackCalls ? { role: 'assistant', content } : { role: 'assistant', content, toolCalls: calls });
+      messages.push(fallbackCalls ? { role: 'assistant', content, ...(raw ? { raw } : {}) } : { role: 'assistant', content, toolCalls: calls, ...(raw ? { raw } : {}) });
       for (let i = 0; i < calls.length; i++) {
         const call = calls[i] as ToolCall;
         const viewId = `${requestId}:${step}:${call.id}`;

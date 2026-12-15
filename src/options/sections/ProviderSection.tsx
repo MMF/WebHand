@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { LPError } from '../../shared/errors';
 import { rpc } from '../../shared/messages';
 import type { ModelInfo } from '../../providers/types';
-import { DEFAULT_BASE_URLS, type ProviderConfig, type ProviderType } from '../../shared/settings';
+import { isLocalUrl, presetById, presetFor, PRESETS } from '../../providers/presets';
+import type { ProviderConfig } from '../../shared/settings';
 import { ErrorCallout } from '../../ui/ErrorCallout';
 import { formatBytes } from '../../ui/format';
 import { Field, input } from '../ui';
@@ -20,9 +21,11 @@ interface Props {
   /** `final` is false while capabilities are still being fetched. */
   onModels: (m: ModelInfo[], final: boolean) => void;
   onHelp: (topic: NonNullable<LPError['help']>) => void;
+  apiKeys: Record<string, string>;
+  onApiKeys: (keys: Record<string, string>) => void;
 }
 
-export function ProviderSection({ provider, onChange, models, onModels, onHelp }: Props) {
+export function ProviderSection({ provider, onChange, models, onModels, onHelp, apiKeys, onApiKeys }: Props) {
   const [status, setStatus] = useState<'idle' | 'testing' | 'ok'>('idle');
   const [error, setError] = useState<LPError | null>(null);
 
@@ -35,12 +38,18 @@ export function ProviderSection({ provider, onChange, models, onModels, onHelp }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
   }, []);
 
-  const setType = (type: ProviderType) => {
-    // Swap the URL only if it's still the other provider's default.
-    const baseUrl = Object.values(DEFAULT_BASE_URLS).includes(provider.baseUrl)
-      ? DEFAULT_BASE_URLS[type]
-      : provider.baseUrl;
-    onChange({ ...provider, type, baseUrl });
+  const preset = presetFor(provider);
+  const local = preset.local || (preset.id === 'custom' && isLocalUrl(provider.baseUrl));
+  const setPreset = (id: string) => {
+    const next = presetById(id);
+    if (!next || next.id === preset.id) return;
+    // Each provider keeps its own key.
+    const keys = { ...apiKeys, [preset.id]: provider.apiKey };
+    onApiKeys(keys);
+    onChange({ type: next.type, baseUrl: next.baseUrl, apiKey: keys[next.id] ?? '', preset: next.id });
+    setStatus('idle');
+    setError(null);
+    onModels([], true);
   };
 
   const test = async () => {
@@ -74,47 +83,67 @@ export function ProviderSection({ provider, onChange, models, onModels, onHelp }
 
   return (
     <div className="space-y-4">
-      <Field label="Provider">
-        <div className="inline-flex rounded-md border border-zinc-300 p-0.5 dark:border-zinc-700">
-          {(
-            [
-              ['ollama', 'Ollama'],
-              ['openai', 'OpenAI-compatible'],
-            ] as const
-          ).map(([t, label]) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setType(t)}
-              className={`rounded px-3 py-1 ${provider.type === t ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900' : ''}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </Field>
-
-      <Field
-        label="Base URL"
-        hint={provider.type === 'ollama' ? 'Default http://localhost:11434' : 'LM Studio, llama.cpp server, vLLM… e.g. http://localhost:1234/v1'}
-      >
-        <input
+      <Field label="Provider" hint="Ollama on this computer is the default. Hosted APIs need an API key.">
+        <select
           className={input}
-          value={provider.baseUrl}
-          spellCheck={false}
-          onChange={(e) => onChange({ ...provider, baseUrl: e.target.value })}
-        />
+          aria-label="Provider"
+          value={preset.id}
+          onChange={(e) => setPreset(e.target.value)}
+        >
+          <optgroup label="On this computer">
+            {PRESETS.filter((p) => p.local).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Hosted APIs (page content is sent to the provider)">
+            {PRESETS.filter((p) => !p.local).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </optgroup>
+        </select>
       </Field>
 
-      {provider.type === 'openai' && (
-        <Field label="API key" hint="Optional. Most local servers ignore it. Stored only in this browser.">
-          <input
-            className={input}
-            type="password"
-            autoComplete="off"
-            value={provider.apiKey}
-            onChange={(e) => onChange({ ...provider, apiKey: e.target.value })}
-          />
+      {!local && (
+        <div role="note" data-testid="cloud-notice" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+          <b>Not local.</b> With {preset.id === 'custom' ? 'this server' : preset.label}, your messages, page outlines and screenshots are sent to that
+          provider and handled under its terms and privacy policy. Requests go straight from your browser to the provider; WebHand has no server.
+          Usage is billed to your account there.
+        </div>
+      )}
+
+      <Field label="Base URL" hint={preset.hint ?? (provider.type === 'ollama' ? 'Default http://localhost:11434' : `Default ${preset.baseUrl}`)}>
+        <input className={input} value={provider.baseUrl} spellCheck={false} onChange={(e) => onChange({ ...provider, baseUrl: e.target.value })} />
+      </Field>
+
+      {provider.type !== 'ollama' && (
+        <Field
+          label="API key"
+          hint={
+            preset.needsKey
+              ? 'Stored only in this browser (chrome.storage.local), sent only to this provider.'
+              : 'Optional. Most local servers ignore it. Stored only in this browser.'
+          }
+        >
+          <div className="flex items-center gap-2">
+            <input
+              className={input}
+              type="password"
+              autoComplete="off"
+              aria-label="API key"
+              placeholder={preset.needsKey ? 'Paste your API key' : ''}
+              value={provider.apiKey}
+              onChange={(e) => onChange({ ...provider, apiKey: e.target.value })}
+            />
+            {preset.keyUrl && (
+              <a href={preset.keyUrl} target="_blank" rel="noreferrer" className="shrink-0 text-indigo-700 hover:underline dark:text-indigo-300">
+                Get a key ↗
+              </a>
+            )}
+          </div>
         </Field>
       )}
 
@@ -157,7 +186,13 @@ export function ProviderSection({ provider, onChange, models, onModels, onHelp }
       )}
       {status === 'ok' && !models.length && (
         <p className="text-zinc-500">
-          Connected, but no models are installed. Try <code className="font-mono">ollama pull qwen3:8b</code>.
+          {provider.type === 'ollama' ? (
+            <>
+              Connected, but no models are installed. Try <code className="font-mono">ollama pull qwen3:8b</code>.
+            </>
+          ) : (
+            'Connected, but the server lists no chat models.'
+          )}
         </p>
       )}
     </div>

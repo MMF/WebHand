@@ -17,6 +17,7 @@
     "mcp:server": "node mcp/server.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
     "gifenc": "^1.0.3",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",

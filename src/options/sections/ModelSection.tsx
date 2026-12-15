@@ -86,7 +86,7 @@ export function ModelSection({ draft, models, onChange }: Props) {
         <ImagesOverride model={draft.visionModel} draft={draft} models={models} onChange={onChange} />
       </div>
       <NumberField label="Temperature" hint="Lower is more deterministic. 0.1–0.3 suits agents." value={draft.temperature} min={0} max={2} step={0.1} onChange={(temperature) => onChange({ temperature })} />
-      <NumberField label="Context window (num_ctx)" hint="Tokens. Larger uses more memory." value={draft.numCtx} min={2048} max={262144} step={1024} onChange={(numCtx) => onChange({ numCtx })} />
+      <NumberField label="Context window (num_ctx)" hint="Tokens. Ollama loads the model with this window (more uses more memory); for hosted APIs it caps how much of each page and history is sent (and billed)." value={draft.numCtx} min={2048} max={262144} step={1024} onChange={(numCtx) => onChange({ numCtx })} />
       <Field label="Default thinking level" hint="For new chats; snapped to what each model supports. Change per chat in the panel.">
         <select
           className={input}

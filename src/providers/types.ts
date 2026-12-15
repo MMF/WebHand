@@ -44,6 +44,16 @@ export interface ChatMessage {
   /** tool: which tool / call this result answers. */
   toolName?: string;
   toolCallId?: string;
+  /**
+   * assistant: the provider's own copy of this turn (e.g. Claude's content blocks with
+   * thinking signatures), sent back unchanged by the same provider. Others ignore it.
+   */
+  raw?: ProviderRaw;
+}
+
+export interface ProviderRaw {
+  provider: 'anthropic';
+  content: unknown[];
 }
 
 export interface ChatRequest {
@@ -73,6 +83,8 @@ export type ChatChunk =
   | { type: 'content'; text: string }
   | { type: 'thinking'; text: string }
   | { type: 'tool_call'; call: ToolCall }
+  /** The provider's own copy of the assistant turn, to keep in the history. */
+  | { type: 'raw'; raw: ProviderRaw }
   | { type: 'done'; stats: ChatStats };
 
 export interface Provider {
