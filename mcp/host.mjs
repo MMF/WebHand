@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LocalPilot native messaging host. Chrome starts it when "MCP bridge" is on in LocalPilot's
+// WebHand native messaging host. Chrome starts it when "MCP bridge" is on in WebHand's
 // options. It relays requests from MCP servers (mcp/server.mjs, connected over a private
 // Unix socket) to the extension, and the answers back. Nothing leaves this machine.
 import fs from 'node:fs';

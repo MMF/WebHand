@@ -4,7 +4,7 @@ import { defineTool } from './types';
 export default defineTool({
   name: 'read_console',
   description:
-    "Read the page's console messages and uncaught errors (since LocalPilot attached to the tab), newest last. Filter by level and a text pattern (regex).",
+    "Read the page's console messages and uncaught errors (since WebHand attached to the tab), newest last. Filter by level and a text pattern (regex).",
   schema: {
     type: 'object',
     properties: {
@@ -26,7 +26,7 @@ export default defineTool({
     }
     const hits = s.console.filter((e) => rank[e.level] >= min && (!re || re.test(e.text))).slice(-(limit ?? 50));
     if (!hits.length) {
-      return { ok: true, content: `No console messages${level && level !== 'all' ? ` at level ${level} or above` : ''}${pattern ? ` matching /${pattern}/` : ''} (${s.console.length} in total since LocalPilot attached).`, summary: 'No matching console messages.' };
+      return { ok: true, content: `No console messages${level && level !== 'all' ? ` at level ${level} or above` : ''}${pattern ? ` matching /${pattern}/` : ''} (${s.console.length} in total since WebHand attached).`, summary: 'No matching console messages.' };
     }
     const lines = hits.map((e) => `[${e.level}] ${e.source !== 'console' ? `(${e.source}) ` : ''}${e.text}${e.url ? `  — ${e.url.split('/').pop()}${e.line ? `:${e.line}` : ''}` : ''}`);
     const tab = await ctx.page.getTab();

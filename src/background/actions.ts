@@ -1,5 +1,5 @@
 import { describeChange, type Observed } from '../agent/verify';
-import { LocalPilotError } from '../shared/errors';
+import { WebHandError } from '../shared/errors';
 import type { ElementInfo, HitTestResult, PageSnapshot, PageState, Point, TableData } from '../shared/pageProtocol';
 import { CdpSession, type PageDialog } from './cdp';
 import { getShotMapping, imageToPage } from './coords';
@@ -96,7 +96,7 @@ const sleep = (ms: number, signal?: AbortSignal) =>
     signal?.addEventListener('abort', () => (clearTimeout(t), resolve()), { once: true });
   });
 
-const stopped = () => new LocalPilotError({ code: 'ABORTED', message: 'Stopped.' });
+const stopped = () => new WebHandError({ code: 'ABORTED', message: 'Stopped.' });
 
 async function waitForLoad(tabId: number, timeoutMs: number, signal: AbortSignal): Promise<void> {
   const end = Date.now() + timeoutMs;
@@ -122,17 +122,17 @@ export function createActionDriver(tabId: number, opts: DriverOptions): ActionDr
    * (and the content script with it), so race every request against dialogs and a timeout.
    */
   const send = async <T>(req: Parameters<typeof sendToTab>[1], timeoutMs = 20_000): Promise<T> => {
-    if (session.dialog) throw new LocalPilotError({ code: 'UNKNOWN', message: describeDialog(session.dialog) });
+    if (session.dialog) throw new WebHandError({ code: 'UNKNOWN', message: describeDialog(session.dialog) });
     const t = await tab();
     const watch = session.attached ? session.nextDialog() : null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
         sendToTab<T>(t, req),
-        ...(watch ? [watch.promise.then((d): never => { throw new LocalPilotError({ code: 'UNKNOWN', message: describeDialog(d) }); })] : []),
+        ...(watch ? [watch.promise.then((d): never => { throw new WebHandError({ code: 'UNKNOWN', message: describeDialog(d) }); })] : []),
         new Promise<never>((_, rej) => {
           timer = setTimeout(
-            () => rej(new LocalPilotError({ code: 'UNKNOWN', message: 'The page did not respond within 20 s. It may be frozen by a dialog or busy; ask the user to check the tab.' })),
+            () => rej(new WebHandError({ code: 'UNKNOWN', message: 'The page did not respond within 20 s. It may be frozen by a dialog or busy; ask the user to check the tab.' })),
             timeoutMs,
           );
         }),
@@ -273,7 +273,7 @@ export function createActionDriver(tabId: number, opts: DriverOptions): ActionDr
 
   const point = async (ref: number): Promise<Point & { info: ElementInfo }> => {
     const p = await send<Point & { info: ElementInfo }>({ type: 'page/point', ref });
-    if (p.info.disabled) throw new LocalPilotError({ code: 'UNKNOWN', message: `Element [${ref}] ${p.info.role} "${p.info.name}" is disabled.` });
+    if (p.info.disabled) throw new WebHandError({ code: 'UNKNOWN', message: `Element [${ref}] ${p.info.role} "${p.info.name}" is disabled.` });
     return p;
   };
 
@@ -302,7 +302,7 @@ export function createActionDriver(tabId: number, opts: DriverOptions): ActionDr
         const cdp = await trusted();
         if (cdp) await cdp.click(p.x, p.y, o);
         else if (ref !== undefined) await send({ type: 'page/syntheticClick', ref, double: o.double ?? false, button: o.button ?? 'left' });
-        else throw new LocalPilotError({ code: 'DEBUGGER_REFUSED', message: `Clicking by coordinates needs the debugger (${fallbackReason}). Click by ref instead.` });
+        else throw new WebHandError({ code: 'DEBUGGER_REFUSED', message: `Clicking by coordinates needs the debugger (${fallbackReason}). Click by ref instead.` });
         return notes;
       }),
 
@@ -414,7 +414,7 @@ export function createActionDriver(tabId: number, opts: DriverOptions): ActionDr
         const a = await resolve(from);
         const b = await resolve(to);
         const cdp = await trusted();
-        if (!cdp) throw new LocalPilotError({ code: 'DEBUGGER_REFUSED', message: `Dragging needs the debugger (${fallbackReason}).` });
+        if (!cdp) throw new WebHandError({ code: 'DEBUGGER_REFUSED', message: `Dragging needs the debugger (${fallbackReason}).` });
         await cursor('move', a);
         const how = await cdp.drag(a, b);
         await cursor('click', b);

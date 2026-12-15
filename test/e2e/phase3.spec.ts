@@ -90,7 +90,7 @@ test('delete ALWAYS asks, even in "Act without asking"; target highlighted; deny
   await expect(approval).toContainText('Delete · approval needed');
   await expect(panel.getByTestId('approval-summary')).toContainText('Click button "Delete"');
   await expect(approval).toContainText('Sensitive actions always ask');
-  await expect(page.locator('localpilot-overlay')).toHaveCount(1); // target highlight
+  await expect(page.locator('webhand-overlay')).toHaveCount(1); // target highlight
   await approval.getByRole('button', { name: 'Deny' }).click();
   await idle(panel);
 
@@ -183,7 +183,7 @@ test('blocked site: page not read, tools refused', async ({ context, worker, ext
   ollama.script([{ calls: [{ name: 'read_page' }] }, { text: 'This site is blocked.' }]);
   await start(panel, 'what is on this page?');
   await idle(panel);
-  expect(ollama.requests[0]!.messages.at(-1)!.content).toContain("is blocked in LocalPilot's site permissions");
+  expect(ollama.requests[0]!.messages.at(-1)!.content).toContain("is blocked in WebHand's site permissions");
   expect(ollama.requests[0]!.messages.at(-1)!.content).not.toContain('Apps');
   await expect(card(panel, 'read_page')).toHaveAttribute('data-status', 'error');
 });
@@ -382,5 +382,5 @@ test('resume: a task cut off by a service-worker restart can be resumed from the
   await panel.getByTestId('interrupted').getByRole('button', { name: 'Resume' }).click();
   await idle(panel);
   await expect(panel.getByTestId('result-card')).toContainText('Resumed and finished.');
-  expect(ollama.requests.at(-1)!.messages.some((m) => m.content.includes('LocalPilot was interrupted'))).toBe(true);
+  expect(ollama.requests.at(-1)!.messages.some((m) => m.content.includes('WebHand was interrupted'))).toBe(true);
 });

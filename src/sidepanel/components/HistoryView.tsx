@@ -40,7 +40,7 @@ export function HistoryView({ currentId, onOpen, onClose }: Props) {
           onChange={(e) => setQuery(e.target.value)}
           className="min-w-0 flex-1 rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm focus:border-indigo-500 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900"
         />
-        <button type="button" className="text-xs text-indigo-600 hover:underline dark:text-indigo-400" onClick={() => items && downloadText(`localpilot-history-${new Date().toISOString().slice(0, 10)}.json`, toJson(items), 'application/json')}>
+        <button type="button" className="text-xs text-indigo-600 hover:underline dark:text-indigo-400" onClick={() => items && downloadText(`webhand-history-${new Date().toISOString().slice(0, 10)}.json`, toJson(items), 'application/json')}>
           Export JSON
         </button>
         <button type="button" className="rounded-md px-2 py-1 text-xs text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800" onClick={onClose}>

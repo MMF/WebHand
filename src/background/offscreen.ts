@@ -1,4 +1,4 @@
-import { LocalPilotError } from '../shared/errors';
+import { WebHandError } from '../shared/errors';
 import type { OffscreenRequest, OffscreenResponse } from '../shared/offscreen';
 
 const URL_PATH = 'src/offscreen/index.html';
@@ -24,7 +24,7 @@ type Job = OffscreenRequest extends infer R ? (R extends OffscreenRequest ? Omit
 export async function offscreen<T>(req: Job): Promise<T> {
   await ensure();
   const res = (await chrome.runtime.sendMessage({ ...req, target: 'offscreen' })) as OffscreenResponse | undefined;
-  if (!res) throw new LocalPilotError({ code: 'UNKNOWN', message: 'The offscreen helper did not answer.' });
-  if (!res.ok) throw new LocalPilotError({ code: 'UNKNOWN', message: res.error });
+  if (!res) throw new WebHandError({ code: 'UNKNOWN', message: 'The offscreen helper did not answer.' });
+  if (!res.ok) throw new WebHandError({ code: 'UNKNOWN', message: res.error });
   return res.value as T;
 }

@@ -13,12 +13,12 @@ export default defineManifest({
   manifest_version: 3,
   // Public key: pins the extension ID to extension-key.json's `id` wherever dist/ is loaded from.
   key: extKey.key,
-  name: 'LocalPilot',
+  name: 'WebHand',
   version: pkg.version,
   description: pkg.description,
   minimum_chrome_version: '116',
   icons,
-  action: { default_title: 'Open LocalPilot', default_icon: icons },
+  action: { default_title: 'Open WebHand', default_icon: icons },
   side_panel: { default_path: 'src/sidepanel/index.html' },
   options_ui: { page: 'src/options/index.html', open_in_tab: true },
   background: { service_worker: 'src/background/index.ts', type: 'module' },
@@ -58,7 +58,7 @@ export default defineManifest({
   commands: {
     'kill-switch': {
       suggested_key: { default: 'Alt+Shift+S' },
-      description: 'Stop LocalPilot (kill switch)',
+      description: 'Stop WebHand (kill switch)',
     },
   },
 });

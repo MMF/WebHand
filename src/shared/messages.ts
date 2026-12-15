@@ -9,7 +9,7 @@ import type { ActiveRecording } from '../background/recorder';
  * Long-lived port between the side panel and the service worker. Streaming goes over it,
  * and while it is open Chrome keeps the worker alive.
  */
-export const CHAT_PORT = 'localpilot/chat';
+export const CHAT_PORT = 'webhand/chat';
 
 export type PanelToWorker =
   | ({ type: 'chat/start' } & TurnInput)

@@ -27,7 +27,7 @@ async function start(panel: Page, text: string) {
 const idle = (panel: Page) => expect(panel.getByRole('button', { name: 'Send' })).toBeVisible({ timeout: 45_000 });
 const toolResult = (i: number) => ollama.requests[i]!.messages.at(-1)!.content;
 
-test('tabs_create opens a tab in the LocalPilot group and works there; tabs_list; tabs_close only closes agent tabs; other tabs are off limits', async ({ context, worker, extensionId }) => {
+test('tabs_create opens a tab in the WebHand group and works there; tabs_list; tabs_close only closes agent tabs; other tabs are off limits', async ({ context, worker, extensionId }) => {
   await useProvider(worker, ollama.url, 'fake-agent:8b');
   const other = await context.newPage();
   await other.goto(`${fixtures.url}/article.html`);
@@ -53,7 +53,7 @@ test('tabs_create opens a tab in the LocalPilot group and works there; tabs_list
     const gs = await chrome.tabGroups.query({});
     return Promise.all(gs.map(async (g) => ({ title: g.title, color: g.color, tabs: (await chrome.tabs.query({ groupId: g.id })).map((t) => t.title) })));
   });
-  expect(groups).toEqual([{ title: 'LocalPilot', color: 'purple', tabs: ['My files - OneDrive'] }]); // after the form tab was closed
+  expect(groups).toEqual([{ title: 'WebHand', color: 'purple', tabs: ['My files - OneDrive'] }]); // after the form tab was closed
   expect(toolResult(3)).toMatch(new RegExp(`Tab ${otherId} is not one of your tabs`));
   expect(toolResult(4)).toContain("That is the user's own tab, where the task started; it stays open.");
   expect(toolResult(5)).toMatch(/Closed tab \d+\. You are now working in tab_id \d+: "My files - OneDrive"/);

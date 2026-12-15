@@ -29,12 +29,12 @@ import { snapshotTree, type Geometry } from './snapshot';
 import { extractText } from './text';
 import { accessibleName, getRole } from './roles';
 
-type LPWindow = typeof globalThis & { __localpilotContent?: true };
+type LPWindow = typeof globalThis & { __webhandContent?: true };
 const g = globalThis as LPWindow;
 
 // The script may be injected twice (manifest + on-demand for tabs opened before install).
-if (!g.__localpilotContent) {
-  g.__localpilotContent = true;
+if (!g.__webhandContent) {
+  g.__webhandContent = true;
 
   const refs = new RefRegistry();
   const pageId = crypto.randomUUID();

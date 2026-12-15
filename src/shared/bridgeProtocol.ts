@@ -17,5 +17,5 @@ export interface BridgeCallResult {
 
 export type BridgeResponse = { id: number; result: BridgeTool[] | BridgeCallResult } | { id: number; error: string };
 
-export const BRIDGE_HOST = 'com.localpilot.bridge';
+export const BRIDGE_HOST = 'com.webhand.bridge';
 export const BRIDGE_STATUS_KEY = 'mcp/status';

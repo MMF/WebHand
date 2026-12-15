@@ -78,7 +78,7 @@ export function SetupHelp({ highlight }: { highlight: string }) {
           </div>
           <label className="flex items-center gap-1.5 text-xs">
             <input type="radio" checked={scope === 'this'} onChange={() => setScope('this')} />
-            Only LocalPilot (recommended)
+            Only WebHand (recommended)
           </label>
           <label className="flex items-center gap-1.5 text-xs">
             <input type="radio" checked={scope === 'any'} onChange={() => setScope('any')} />
@@ -120,7 +120,7 @@ export function SetupHelp({ highlight }: { highlight: string }) {
           )}
         </div>
         <p className="mt-3 text-xs text-zinc-500">
-          Then press <span className="font-medium">Test connection</span> above. LocalPilot’s extension ID is fixed:{' '}
+          Then press <span className="font-medium">Test connection</span> above. WebHand’s extension ID is fixed:{' '}
           <code className="font-mono text-zinc-700 dark:text-zinc-300" data-testid="extension-id">{EXTENSION_ID}</code>. It stays the
           same wherever you load <code className="font-mono">dist/</code> from, so you only set this once.
         </p>

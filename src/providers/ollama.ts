@@ -1,4 +1,4 @@
-import { LocalPilotError } from '../shared/errors';
+import { WebHandError } from '../shared/errors';
 import { arr, isRecord, num, str } from '../shared/guards';
 import { normalizeBaseUrl, type ProviderConfig } from '../shared/settings';
 import { badResponse, request } from './http';
@@ -52,11 +52,11 @@ export class OllamaProvider implements Provider {
       await request(this.config, `${this.base}/api/show`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: 'localpilot-origin-probe' }),
+        body: JSON.stringify({ model: 'webhand-origin-probe' }),
         signal,
       });
     } catch (err) {
-      if (err instanceof LocalPilotError && err.code === 'CORS_BLOCKED') throw err;
+      if (err instanceof WebHandError && err.code === 'CORS_BLOCKED') throw err;
       // 404 (expected) or anything else: the origin is accepted.
     }
   }
@@ -128,7 +128,7 @@ export class OllamaProvider implements Provider {
       if (!isRecord(line)) continue;
       const error = str(line.error);
       if (error) {
-        throw new LocalPilotError({ code: 'HTTP_ERROR', message: `Ollama: ${error}` });
+        throw new WebHandError({ code: 'HTTP_ERROR', message: `Ollama: ${error}` });
       }
       const msg = isRecord(line.message) ? line.message : {};
       const thinking = str(msg.thinking);

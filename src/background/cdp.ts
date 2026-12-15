@@ -1,4 +1,4 @@
-import { LocalPilotError } from '../shared/errors';
+import { WebHandError } from '../shared/errors';
 
 type Send = <R>(method: string, params?: object) => Promise<R>;
 
@@ -13,7 +13,7 @@ export interface PageDialog {
 /**
  * One debugger session per tab for the length of a task: trusted mouse/keyboard input
  * (Input.*) and network activity tracking (for "wait until the page settles").
- * Chrome shows a "LocalPilot started debugging this browser" bar while attached.
+ * Chrome shows a "WebHand started debugging this browser" bar while attached.
  */
 export interface ConsoleEntry {
   level: 'error' | 'warning' | 'info' | 'log' | 'debug';
@@ -127,11 +127,11 @@ export class CdpSession {
       if (/already attached/i.test(msg) && !this.detachReason) {
         // Attached by us in an earlier worker lifetime: reuse it.
       } else {
-        throw new LocalPilotError({
+        throw new WebHandError({
           code: 'DEBUGGER_REFUSED',
           message: /already attached/i.test(msg)
-            ? 'Another debugger (e.g. DevTools) is attached to this tab, so LocalPilot used page events instead of trusted input.'
-            : 'Chrome would not let LocalPilot attach its debugger to this page (chrome:// pages and the Web Store are off limits).',
+            ? 'Another debugger (e.g. DevTools) is attached to this tab, so WebHand used page events instead of trusted input.'
+            : 'Chrome would not let WebHand attach its debugger to this page (chrome:// pages and the Web Store are off limits).',
           detail: msg,
         });
       }

@@ -12,7 +12,7 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 
 function ensureLayer(): HTMLElement {
   if (layer && host?.isConnected) return layer;
-  host = document.createElement('localpilot-overlay');
+  host = document.createElement('webhand-overlay');
   host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none;';
   const root = host.attachShadow({ mode: 'closed' });
   root.innerHTML = `<style>
@@ -35,7 +35,7 @@ function ensureLayer(): HTMLElement {
     #c.on{display:block}
     .rip{position:fixed;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;border:2px solid #4f46e5;background:rgba(79,70,229,.18);animation:r .45s ease-out forwards}
     @keyframes r{from{transform:scale(.3);opacity:1}to{transform:scale(1.3);opacity:0}}
-  </style><div id="g"><span id="gl">LocalPilot is working<button id="stop" type="button" title="Stop the agent (Alt+Shift+S)">■ Stop</button></span></div><div id="l"></div><div id="rp"></div><div id="rec">● Recording your steps for LocalPilot</div>
+  </style><div id="g"><span id="gl">WebHand is working<button id="stop" type="button" title="Stop the agent (Alt+Shift+S)">■ Stop</button></span></div><div id="l"></div><div id="rp"></div><div id="rec">● Recording your steps for WebHand</div>
   <svg id="c" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 2l15 8.2-6.6 1.7L8.3 18z" fill="#4f46e5" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
   (document.documentElement ?? document.body).appendChild(host);
   layer = root.getElementById('l');

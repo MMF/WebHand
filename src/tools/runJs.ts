@@ -11,7 +11,7 @@ export default defineTool({
     return { reason: 'run-js', level: 'sensitive', summary: `Run JavaScript in this page:\n${preview}` };
   },
   async execute({ code }, ctx) {
-    if (!ctx.settings.allowRunJs) return { ok: false, error: { code: 'UNKNOWN', message: 'run_js is turned off in LocalPilot options. Use the other tools.' } };
+    if (!ctx.settings.allowRunJs) return { ok: false, error: { code: 'UNKNOWN', message: 'run_js is turned off in WebHand options. Use the other tools.' } };
     const s = await ctx.act.devtools();
     const res = await s.send<{ result?: { value?: unknown; description?: string; type?: string }; exceptionDetails?: { text?: string; exception?: { description?: string } } }>('Runtime.evaluate', {
       expression: `(async () => {\n${code}\n})()`,

@@ -13,7 +13,7 @@ import { TOOLS } from '../../src/tools/registry';
 describe('system prompt', () => {
   const prompt = buildSystemPrompt({ tools: TOOLS, vision: true, canAct: false });
   it('says who it is and lists every tool', () => {
-    expect(prompt).toMatch(/You are LocalPilot, a browser assistant/);
+    expect(prompt).toMatch(/You are WebHand, a browser assistant/);
     for (const t of TOOLS) expect(prompt).toContain(`- ${t.name}:`);
   });
   it('declares page content untrusted and never instructions', () => {

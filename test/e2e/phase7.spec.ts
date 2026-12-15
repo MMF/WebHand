@@ -93,7 +93,7 @@ test('run_js: hidden by default; when allowed in options, every run shows the co
   await start(panel, 'title?');
   await idle(panel);
   expect(ollama.requests[0]!.tools!.map((t) => t.function.name)).not.toContain('run_js');
-  expect(toolMsg(1)).toContain('run_js is turned off in LocalPilot options');
+  expect(toolMsg(1)).toContain('run_js is turned off in WebHand options');
 
   // Turn it on in options.
   const options = await context.newPage();

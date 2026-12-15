@@ -57,7 +57,7 @@ describe('phase 7 tools', () => {
 // ── MCP bridge: MCP client ⇄ server.mjs ⇄ (socket) ⇄ host.mjs ⇄ (native messaging) ⇄ fake Chrome ──
 describe('MCP bridge', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lp-mcp-'));
-  const env = { ...process.env, LOCALPILOT_BRIDGE_SOCK: path.join(dir, 'b.sock') };
+  const env = { ...process.env, WEBHAND_BRIDGE_SOCK: path.join(dir, 'b.sock') };
   const procs: ChildProcess[] = [];
   afterAll(() => {
     for (const p of procs) p.kill();
@@ -71,7 +71,7 @@ describe('MCP bridge', () => {
     return Buffer.concat([head, body]);
   };
 
-  it('relays tools/list and tools/call, and reports when LocalPilot is not connected', async () => {
+  it('relays tools/list and tools/call, and reports when WebHand is not connected', async () => {
     // Server first, with no host: a clear "not connected" error.
     const server = spawn(process.execPath, ['mcp/server.mjs'], { env });
     procs.push(server);
@@ -91,7 +91,7 @@ describe('MCP bridge', () => {
       return out[id];
     };
     const init = await rpc(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
-    expect(init?.result).toMatchObject({ serverInfo: { name: 'localpilot' }, capabilities: { tools: {} } });
+    expect(init?.result).toMatchObject({ serverInfo: { name: 'webhand' }, capabilities: { tools: {} } });
     expect((await rpc(2, 'tools/list'))?.error?.message).toMatch(/not connected/);
 
     // Now "Chrome" starts the host; it answers like the extension.
@@ -111,8 +111,8 @@ describe('MCP bridge', () => {
         host.stdin.write(frame({ id: req.id, result }));
       }
     });
-    for (let i = 0; i < 50 && !fs.existsSync(env.LOCALPILOT_BRIDGE_SOCK); i++) await new Promise((r) => setTimeout(r, 50));
-    expect((fs.statSync(env.LOCALPILOT_BRIDGE_SOCK).mode & 0o777).toString(8)).toBe('600');
+    for (let i = 0; i < 50 && !fs.existsSync(env.WEBHAND_BRIDGE_SOCK); i++) await new Promise((r) => setTimeout(r, 50));
+    expect((fs.statSync(env.WEBHAND_BRIDGE_SOCK).mode & 0o777).toString(8)).toBe('600');
 
     expect((await rpc(3, 'tools/list'))?.result).toEqual({ tools: [{ name: 'navigate', description: 'Go to a URL', inputSchema: { type: 'object' } }] });
     expect((await rpc(4, 'tools/call', { name: 'navigate', arguments: { url: 'https://example.com' } }))?.result).toEqual({
@@ -125,8 +125,8 @@ describe('MCP bridge', () => {
 
     // Chrome closes the port: the host exits and removes its socket.
     host.stdin.end();
-    for (let i = 0; i < 50 && fs.existsSync(env.LOCALPILOT_BRIDGE_SOCK); i++) await new Promise((r) => setTimeout(r, 50));
-    expect(fs.existsSync(env.LOCALPILOT_BRIDGE_SOCK)).toBe(false);
+    for (let i = 0; i < 50 && fs.existsSync(env.WEBHAND_BRIDGE_SOCK); i++) await new Promise((r) => setTimeout(r, 50));
+    expect(fs.existsSync(env.WEBHAND_BRIDGE_SOCK)).toBe(false);
   }, 20_000);
 
   it('install writes a host manifest for the pinned extension id and a launcher', async () => {
@@ -136,7 +136,7 @@ describe('MCP bridge', () => {
       const p = spawn(process.execPath, ['mcp/install.mjs', '--dir', target], { env: { ...env, HOME: home } });
       p.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`exit ${code}`))));
     });
-    const m = JSON.parse(fs.readFileSync(path.join(target, 'com.localpilot.bridge.json'), 'utf8')) as { allowed_origins: string[]; path: string; type: string };
+    const m = JSON.parse(fs.readFileSync(path.join(target, 'com.webhand.bridge.json'), 'utf8')) as { allowed_origins: string[]; path: string; type: string };
     const { id } = JSON.parse(fs.readFileSync('extension-key.json', 'utf8')) as { id: string };
     expect(m.allowed_origins).toEqual([`chrome-extension://${id}/`]);
     expect(m.type).toBe('stdio');

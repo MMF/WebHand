@@ -122,7 +122,7 @@ function QuestionPanel({ tool, onUserAnswer }: { tool: ToolCallView; onUserAnswe
   if (!q) return null;
   const submit = (v: string) => v.trim() && onUserAnswer(q.id, v.trim());
   return (
-    <div role="dialog" aria-label="Question from LocalPilot" data-testid="question" className="my-1.5 rounded-lg border border-indigo-300 bg-indigo-50 p-2.5 text-xs dark:border-indigo-900 dark:bg-indigo-950/40">
+    <div role="dialog" aria-label="Question from WebHand" data-testid="question" className="my-1.5 rounded-lg border border-indigo-300 bg-indigo-50 p-2.5 text-xs dark:border-indigo-900 dark:bg-indigo-950/40">
       <div className="mb-2 font-medium [overflow-wrap:anywhere]">{q.question}</div>
       {q.options && (
         <div className="mb-2 flex flex-wrap gap-1.5">

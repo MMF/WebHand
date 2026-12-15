@@ -25,14 +25,14 @@ export interface LPError {
   help?: HelpTopic;
 }
 
-export class LocalPilotError extends Error {
+export class WebHandError extends Error {
   readonly code: LPErrorCode;
   readonly detail: string | undefined;
   readonly help: HelpTopic | undefined;
 
   constructor(e: LPError) {
     super(e.message);
-    this.name = 'LocalPilotError';
+    this.name = 'WebHandError';
     this.code = e.code;
     this.detail = e.detail;
     this.help = e.help;
@@ -46,13 +46,13 @@ export class LocalPilotError extends Error {
 export function isAbortError(err: unknown): boolean {
   return (
     (err instanceof DOMException && err.name === 'AbortError') ||
-    (err instanceof LocalPilotError && err.code === 'ABORTED')
+    (err instanceof WebHandError && err.code === 'ABORTED')
   );
 }
 
 /** Normalize anything thrown into a serializable LPError. */
 export function toLPError(err: unknown): LPError {
-  if (err instanceof LocalPilotError) return err.toJSON();
+  if (err instanceof WebHandError) return err.toJSON();
   if (isAbortError(err)) return { code: 'ABORTED', message: 'Stopped.' };
   if (err instanceof Error) return { code: 'UNKNOWN', message: err.message };
   return { code: 'UNKNOWN', message: String(err) };

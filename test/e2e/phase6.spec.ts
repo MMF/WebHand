@@ -190,7 +190,7 @@ test('tools: notes survive as a block, select_text, clipboard_write, bookmarks, 
   ollama.script([
     { calls: [{ name: 'notes', args: { action: 'add', text: 'Article is about local models' } }] },
     { calls: [{ name: 'select_text', args: { ref: { $ref: 'heading "Why local models matter"' }, text: 'local models' } }] },
-    { calls: [{ name: 'clipboard_write', args: { text: 'copied by LocalPilot' } }] },
+    { calls: [{ name: 'clipboard_write', args: { text: 'copied by WebHand' } }] },
     { calls: [{ name: 'bookmarks', args: { query: 'wiki' } }] },
     { calls: [{ name: 'search_history', args: { query: 'article' } }] },
     { calls: [{ name: 'read_pdf', args: { url: `${fixtures.url}/report.pdf`, pages: '2' } }] },
@@ -205,8 +205,8 @@ test('tools: notes survive as a block, select_text, clipboard_write, bookmarks, 
   expect(ollama.requests[3]!.messages.at(-1)!.content).toContain('[Your notes so far]\n1. Article is about local models');
   expect(lastToolMsg(2)).toContain('Selected 12 characters: "local models"');
   expect(await page.evaluate(() => getSelection()?.toString())).toBe('local models');
-  expect(lastToolMsg(3)).toContain('Copied 20 characters');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('copied by LocalPilot');
+  expect(lastToolMsg(3)).toContain('Copied 17 characters');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('copied by WebHand');
   expect(lastToolMsg(4)).toMatch(/"Team wiki home" https:\/\/wiki\.example\.test\/home · folder: /);
   expect(lastToolMsg(5)).toMatch(/History matching "article"[^]*article\.html/);
   const pdf = lastToolMsg(6);

@@ -68,7 +68,7 @@ export function toMarkdown(c: Conversation): string {
       if (m.context?.url) out.push(`> Page: [${m.context.title || m.context.url}](${m.context.url})`, '');
       continue;
     }
-    out.push(`## LocalPilot${m.model ? ` (${m.model})` : ''}`, '');
+    out.push(`## WebHand${m.model ? ` (${m.model})` : ''}`, '');
     for (const p of m.parts ?? []) {
       if (p.kind === 'text' && p.text.trim()) out.push(p.text.trim(), '');
       if (p.kind === 'tool') {
@@ -84,5 +84,5 @@ export function toMarkdown(c: Conversation): string {
 }
 
 export function toJson(cs: Conversation[]): string {
-  return JSON.stringify({ app: 'LocalPilot', exportedAt: new Date().toISOString(), conversations: cs }, null, 2);
+  return JSON.stringify({ app: 'WebHand', exportedAt: new Date().toISOString(), conversations: cs }, null, 2);
 }

@@ -86,7 +86,7 @@ export async function runSchedule(id: string): Promise<void> {
     };
     const signal = AbortSignal.timeout(10 * 60_000);
     try {
-      if (!settings.defaultModel) throw new Error('No default model is set in LocalPilot options.');
+      if (!settings.defaultModel) throw new Error('No default model is set in WebHand options.');
       await runTurn(input, signal, (msg) => (conv = applyWorkerEvent(conv, msg)));
     } catch (err) {
       conv = applyWorkerEvent(conv, { type: 'chat/error', requestId: reply.id, error: toLPError(err) });
@@ -103,7 +103,7 @@ export async function runSchedule(id: string): Promise<void> {
       .create(`${PREFIX}${s.id}:${Date.now()}`, {
         type: 'basic',
         iconUrl: chrome.runtime.getURL('icons/icon-128.png'),
-        title: `LocalPilot · ${s.name}${status === 'needs-you' ? ' (needs you)' : status === 'error' ? ' (failed)' : ''}`,
+        title: `WebHand · ${s.name}${status === 'needs-you' ? ' (needs you)' : status === 'error' ? ' (failed)' : ''}`,
         message: summary.slice(0, 250),
       })
       .catch(() => {});

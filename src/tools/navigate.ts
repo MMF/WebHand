@@ -25,7 +25,7 @@ export default defineTool({
         return { ok: false, error: { code: 'UNKNOWN', message: `Only http and https URLs can be opened (got ${parsed.protocol}).` } };
       }
       if ((await getSiteMode(target)) === 'blocked') {
-        return { ok: false, error: { code: 'PAGE_RESTRICTED', message: `${parsed.hostname} is blocked in LocalPilot's site permissions. Tell the user.` } };
+        return { ok: false, error: { code: 'PAGE_RESTRICTED', message: `${parsed.hostname} is blocked in WebHand's site permissions. Tell the user.` } };
       }
     }
     return actionResult(`Navigated to ${target}.`, await ctx.act.navigate(target));

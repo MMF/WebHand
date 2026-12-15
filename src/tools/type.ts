@@ -38,7 +38,7 @@ export default defineTool({
         ok: false,
         error: {
           code: 'UNKNOWN',
-          message: `[${ref}] is a password field. LocalPilot never types passwords. Ask the user to type it themselves (it is highlighted on the page), wait for them to confirm, then continue.`,
+          message: `[${ref}] is a password field. WebHand never types passwords. Ask the user to type it themselves (it is highlighted on the page), wait for them to confirm, then continue.`,
         },
       };
     }

@@ -163,7 +163,7 @@ export function App() {
         {!messages.length && !error && models.length > 0 && (
           <div className="mt-16 text-center text-zinc-500">
             <img src="/icons/icon-48.png" alt="" className="mx-auto mb-3 h-10 w-10 opacity-90" />
-            <div className="font-medium text-zinc-700 dark:text-zinc-300">LocalPilot</div>
+            <div className="font-medium text-zinc-700 dark:text-zinc-300">WebHand</div>
             <div className="mt-1 text-xs">Ask about the page you’re on, or tell me what to do there. {model || 'Your local model'} runs on this machine; nothing leaves it.</div>
           </div>
         )}

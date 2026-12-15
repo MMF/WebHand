@@ -1,4 +1,4 @@
-import { LocalPilotError } from '../shared/errors';
+import { WebHandError } from '../shared/errors';
 import type { ContentRequest, ContentResponse, PageSnapshot, PageText, Rect, ScrollPos, SnapshotOptions } from '../shared/pageProtocol';
 import type { PageDriver, ScreenshotOptions, ScreenshotResult } from '../tools/types';
 import { withDebugger } from './cdp';
@@ -21,12 +21,12 @@ export function isRestrictedUrl(url: string | undefined): boolean {
   return !url || RESTRICTED.some((r) => r.test(url));
 }
 
-function restricted(url: string | undefined): LocalPilotError {
+function restricted(url: string | undefined): WebHandError {
   const where = url ? new URL(url).protocol.replace(':', '') : 'this';
-  return new LocalPilotError({
+  return new WebHandError({
     code: 'PAGE_RESTRICTED',
     message: url?.startsWith('file:')
-      ? 'LocalPilot can’t read local files unless you enable “Allow access to file URLs” for it on chrome://extensions.'
+      ? 'WebHand can’t read local files unless you enable “Allow access to file URLs” for it on chrome://extensions.'
       : `Chrome doesn’t allow extensions to read ${where === 'https' ? 'the Chrome Web Store' : `${where}:// pages`}. Switch to a normal web page.`,
     detail: url,
   });
@@ -34,7 +34,7 @@ function restricted(url: string | undefined): LocalPilotError {
 
 export async function activeTab(windowId: number): Promise<chrome.tabs.Tab & { id: number }> {
   const [tab] = await chrome.tabs.query({ active: true, windowId });
-  if (!tab?.id) throw new LocalPilotError({ code: 'NO_TAB', message: 'No active tab in this window.' });
+  if (!tab?.id) throw new WebHandError({ code: 'NO_TAB', message: 'No active tab in this window.' });
   return tab as chrome.tabs.Tab & { id: number };
 }
 
@@ -81,7 +81,7 @@ export async function sendToTab<T>(tab: chrome.tabs.Tab & { id: number }, req: C
   }
   if (!res) throw new Error('No response from the page.');
   if (!res.ok) {
-    throw new LocalPilotError({ code: /no longer exists/.test(res.error) ? 'STALE_REF' : 'UNKNOWN', message: res.error });
+    throw new WebHandError({ code: /no longer exists/.test(res.error) ? 'STALE_REF' : 'UNKNOWN', message: res.error });
   }
   if (req.type === 'page/snapshot') recordRefMax(tab.id, (res.value as { maxRef?: number }).maxRef);
   return res.value;
@@ -103,7 +103,7 @@ export function createPageDriver(tabId: number, opts: { maxWidth: number }): Pag
         withDebugger(tabId, (cdp) => cdp<{ data: string }>('Page.captureScreenshot', { format: 'png' })),
         new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000)),
       ]).catch(() => null);
-      if (!data) throw new LocalPilotError({ code: 'UNKNOWN', message: 'The agent’s tab is in the background and Chrome would not render a screenshot of it. Switch to that tab to take one.' });
+      if (!data) throw new WebHandError({ code: 'UNKNOWN', message: 'The agent’s tab is in the background and Chrome would not render a screenshot of it. Switch to that tab to take one.' });
       return new Blob([bytesFromBase64(data.data)], { type: 'image/png' });
     }
     const dataUrl = await chrome.tabs.captureVisibleTab(t.windowId, { format: 'png' });
@@ -145,7 +145,7 @@ export function createPageDriver(tabId: number, opts: { maxWidth: number }): Pag
           setShotMapping(tabId, mappingFor(page, image.width, image.height));
           return { image, thumb: await encodeJpeg(blob, THUMB_WIDTH, 0.7), note: [note, coordsNote(image)].filter(Boolean).join(' '), area: 'full page' };
         } catch (err) {
-          if (!(err instanceof LocalPilotError) || err.code !== 'DEBUGGER_REFUSED') throw err;
+          if (!(err instanceof WebHandError) || err.code !== 'DEBUGGER_REFUSED') throw err;
           note = `${err.message} Captured the visible area instead.`;
         }
       }

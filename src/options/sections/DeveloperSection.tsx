@@ -23,9 +23,9 @@ export function DeveloperSection({ draft, onChange, bridgeStatus }: Props) {
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-1" checked={draft.mcpBridge} onChange={(e) => onChange({ mcpBridge: e.target.checked })} />
         <span>
-          <span className="font-medium">MCP bridge: let MCP clients (e.g. Claude Code) use LocalPilot's browser tools</span>
+          <span className="font-medium">MCP bridge: let MCP clients (e.g. Claude Code) use WebHand's browser tools</span>
           <span className="block text-xs text-zinc-500">
-            Needs the native host: run <code>npm run mcp:install</code> in the LocalPilot folder once, then add the MCP server it prints to your client.
+            Needs the native host: run <code>npm run mcp:install</code> in the WebHand folder once, then add the MCP server it prints to your client.
             Site permissions apply, and anything that needs approval shows a Chrome notification with Approve / Deny.
           </span>
           {draft.mcpBridge && bridgeStatus && (

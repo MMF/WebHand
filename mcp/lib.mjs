@@ -1,14 +1,14 @@
-// Shared helpers for the LocalPilot MCP bridge (no dependencies).
+// Shared helpers for the WebHand MCP bridge (no dependencies).
 import os from 'node:os';
 import path from 'node:path';
 
-export const HOST_NAME = 'com.localpilot.bridge';
+export const HOST_NAME = 'com.webhand.bridge';
 
 /** Where the native host listens and the MCP server connects (a private Unix socket). */
 export function socketPath() {
-  if (process.env.LOCALPILOT_BRIDGE_SOCK) return process.env.LOCALPILOT_BRIDGE_SOCK;
-  if (process.platform === 'win32') return `\\\\.\\pipe\\localpilot-bridge-${os.userInfo().username}`;
-  return path.join(os.homedir(), '.localpilot', 'bridge.sock');
+  if (process.env.WEBHAND_BRIDGE_SOCK) return process.env.WEBHAND_BRIDGE_SOCK;
+  if (process.platform === 'win32') return `\\\\.\\pipe\\webhand-bridge-${os.userInfo().username}`;
+  return path.join(os.homedir(), '.webhand', 'bridge.sock');
 }
 
 /** Chrome native messaging: 4-byte little-endian length + UTF-8 JSON. */

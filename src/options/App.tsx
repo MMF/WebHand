@@ -67,7 +67,7 @@ export function App() {
       <header className="mb-6 flex items-center gap-3">
         <img src="/icons/icon-48.png" alt="" className="h-9 w-9" />
         <div>
-          <h1 className="text-lg font-semibold">LocalPilot</h1>
+          <h1 className="text-lg font-semibold">WebHand</h1>
           <p className="text-zinc-500">Local models only. Nothing leaves this machine except calls to the server you configure.</p>
         </div>
       </header>

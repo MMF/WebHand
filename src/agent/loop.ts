@@ -10,7 +10,7 @@ import { waitForApproval } from '../background/approvals';
 import { activeTab, isRestrictedUrl } from '../background/page';
 import { toDataUrl } from '../background/images';
 import type { ApprovalPrompt, PageContextView, ToolCallView } from '../shared/chat';
-import { LocalPilotError, toLPError, type LPError } from '../shared/errors';
+import { WebHandError, toLPError, type LPError } from '../shared/errors';
 import type { WorkerToPanel } from '../shared/messages';
 import type { PageSnapshot } from '../shared/pageProtocol';
 import { getSiteMode, siteKey } from '../shared/permissions';
@@ -81,7 +81,7 @@ function withNotes(messages: ChatMessage[], notes: string[]): ChatMessage[] {
   return [...messages.slice(0, -1), { ...last, content: last.content + block }];
 }
 
-const stoppedError = () => new LocalPilotError({ code: 'ABORTED', message: 'Stopped.' });
+const stoppedError = () => new WebHandError({ code: 'ABORTED', message: 'Stopped.' });
 
 /** Gather the page context for this turn. Never throws: failures become a note. */
 async function gatherContext(
@@ -94,7 +94,7 @@ async function gatherContext(
   const view: PageContextView = { url: tab?.url ?? '', title: tab?.title ?? '', chars: 0, elements: 0, truncated: false };
   if (!page || !tab) return { view };
   if ((await getSiteMode(tab.url)) === 'blocked') {
-    const error: LPError = { code: 'PAGE_RESTRICTED', message: `${siteKey(tab.url) ?? 'This site'} is blocked in LocalPilot's site permissions, so the page was not read.` };
+    const error: LPError = { code: 'PAGE_RESTRICTED', message: `${siteKey(tab.url) ?? 'This site'} is blocked in WebHand's site permissions, so the page was not read.` };
     return { view: { ...view, error }, error };
   }
   let snapshot: PageSnapshot | undefined;
@@ -136,7 +136,7 @@ async function resolveTab(input: Pick<TurnInput, 'tabId' | 'windowId' | 'noTab'>
   if (input.noTab) return null;
   if (input.tabId !== undefined) {
     const t = await chrome.tabs.get(input.tabId).catch(() => null);
-    if (!t?.id) throw new LocalPilotError({ code: 'NO_TAB', message: 'The pinned tab was closed. Unpin it (📌) or pin another tab.' });
+    if (!t?.id) throw new WebHandError({ code: 'NO_TAB', message: 'The pinned tab was closed. Unpin it (📌) or pin another tab.' });
     return t as chrome.tabs.Tab & { id: number };
   }
   return activeTab(input.windowId).catch(() => null);
@@ -208,7 +208,7 @@ function systemPrompt(env: Env): string {
 export async function runTurn(input: TurnInput, signal: AbortSignal, send: Send): Promise<void> {
   const { requestId } = input;
   if (!input.model) {
-    throw new LocalPilotError({
+    throw new WebHandError({
       code: 'NO_MODEL_SELECTED',
       message: 'Pick a model first (top of the panel), or set a default in the options page.',
       help: 'provider',
@@ -274,13 +274,13 @@ export async function runTurn(input: TurnInput, signal: AbortSignal, send: Send)
 export async function resumeTask(state: TaskState, signal: AbortSignal, send: Send): Promise<void> {
   if (state.tabId !== null) {
     const t = await chrome.tabs.get(state.tabId).catch(() => null);
-    if (!t) throw new LocalPilotError({ code: 'NO_TAB', message: 'The tab this task was working in has been closed, so it cannot resume.' });
+    if (!t) throw new WebHandError({ code: 'NO_TAB', message: 'The tab this task was working in has been closed, so it cannot resume.' });
   }
   const env = await createEnv(state.input, state.tabId, signal, state.agentTabs ?? []);
   state.messages[0] = { role: 'system', content: systemPrompt(env) };
   state.messages.push({
     role: 'user',
-    content: 'LocalPilot was interrupted (the browser suspended it) and has now resumed. Continue the task from where you left off. The page may have changed: call read_page first if you need fresh refs.',
+    content: 'WebHand was interrupted (the browser suspended it) and has now resumed. Continue the task from where you left off. The page may have changed: call read_page first if you need fresh refs.',
   });
   await runSteps(state, env, signal, send);
 }
@@ -375,7 +375,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
           }
         }
       } catch (err) {
-        if (err instanceof LocalPilotError && err.code === 'NO_TOOL_SUPPORT' && !env.fallback) {
+        if (err instanceof WebHandError && err.code === 'NO_TOOL_SUPPORT' && !env.fallback) {
           env.fallback = true;
           messages[0] = { role: 'system', content: systemPrompt(env) };
           state.step--;
@@ -463,7 +463,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     });
     await taskStore.clear(requestId);
   } catch (err) {
-    if (signal.aborted || (err instanceof LocalPilotError && err.code === 'ABORTED')) await taskStore.clear(requestId);
+    if (signal.aborted || (err instanceof WebHandError && err.code === 'ABORTED')) await taskStore.clear(requestId);
     throw err;
   } finally {
     await env.tabs?.dispose();
@@ -501,7 +501,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
         message: qa
           ? `"${call.name}" is not available: the user chose Page Q&A mode (answer questions, take no actions). Answer from the page, or tell the user to switch to Act mode.`
           : OPT_IN_TOOLS.has(call.name)
-            ? `${call.name} is turned off in LocalPilot options. Do it with the other tools, or tell the user it needs ${call.name}.`
+            ? `${call.name} is turned off in WebHand options. Do it with the other tools, or tell the user it needs ${call.name}.`
             : `Unknown tool "${call.name}". Available: ${env.tools.map((t) => t.name).join(', ')}.`,
       });
     }
@@ -571,7 +571,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     const site = siteKey(tab?.url) ?? '';
     const mode = await getSiteMode(tab?.url);
     if (mode === 'blocked' && tool.name !== 'navigate') {
-      return fail({ code: 'PAGE_RESTRICTED', message: `${site || 'This site'} is blocked in LocalPilot's site permissions. Tell the user; do not try to work around it.` });
+      return fail({ code: 'PAGE_RESTRICTED', message: `${site || 'This site'} is blocked in WebHand's site permissions. Tell the user; do not try to work around it.` });
     }
 
     const loopKey = LoopDetector.key(call.name, args.value);

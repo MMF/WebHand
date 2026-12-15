@@ -1,7 +1,7 @@
 /**
- * MCP bridge, extension side. When enabled in options, LocalPilot connects to its native
+ * MCP bridge, extension side. When enabled in options, WebHand connects to its native
  * messaging host (mcp/host.mjs), which relays tool calls from the MCP server (mcp/server.mjs)
- * used by Claude Code or any other MCP client. Calls run LocalPilot's own tools in their own
+ * used by Claude Code or any other MCP client. Calls run WebHand's own tools in their own
  * agent session (tab group, glow, site permissions). Anything that needs approval asks with
  * a Chrome notification (Approve / Deny); closing it or waiting 2 minutes denies.
  */
@@ -46,12 +46,12 @@ async function sync(settings?: Settings): Promise<void> {
     await setStatus(`could not start the native host: ${toLPError(err).message}`);
     return;
   }
-  await setStatus('connected: MCP clients can use LocalPilot');
+  await setStatus('connected: MCP clients can use WebHand');
   port.onMessage.addListener((msg: BridgeRequest) => void handle(msg));
   port.onDisconnect.addListener(() => {
     const why = chrome.runtime.lastError?.message ?? 'the native host exited';
     port = null;
-    void setStatus(/not found/i.test(why) ? 'native host not installed: run "npm run mcp:install" in the LocalPilot folder, then turn this off and on' : `disconnected (${why}); retrying…`);
+    void setStatus(/not found/i.test(why) ? 'native host not installed: run "npm run mcp:install" in the WebHand folder, then turn this off and on' : `disconnected (${why}); retrying…`);
     if (!/not found|forbidden/i.test(why)) retry = setTimeout(() => void sync(), 10_000);
   });
 }
@@ -139,7 +139,7 @@ function askByNotification(summary: string, site: string): Promise<boolean> {
     void chrome.notifications.create(id, {
       type: 'basic',
       iconUrl: chrome.runtime.getURL('icons/icon-128.png'),
-      title: `LocalPilot: an MCP client asks to act on ${site || 'this page'}`,
+      title: `WebHand: an MCP client asks to act on ${site || 'this page'}`,
       message: summary.slice(0, 300),
       buttons: [{ title: 'Approve once' }, { title: 'Deny' }],
       requireInteraction: true,
@@ -158,7 +158,7 @@ async function call(name: string, rawArgs: Record<string, unknown>, settings: Se
   const tab = await page.getTab();
   const site = siteKey(tab.url) ?? '';
   const mode = await getSiteMode(tab.url);
-  if (mode === 'blocked' && tool.name !== 'navigate') return { text: `${site || 'This site'} is blocked in LocalPilot's site permissions.`, isError: true };
+  if (mode === 'blocked' && tool.name !== 'navigate') return { text: `${site || 'This site'} is blocked in WebHand's site permissions.`, isError: true };
   const provider = createProvider(settings.provider);
   const notes: string[] = [];
   const ctx: ToolContext = {

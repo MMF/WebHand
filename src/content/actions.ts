@@ -4,7 +4,7 @@ import { accessibleName, collapse, getRole, textOf, truncate } from './roles';
 import { snapshotTree, type Geometry } from './snapshot';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const OVERLAY_TAG = 'LOCALPILOT-OVERLAY';
+const OVERLAY_TAG = 'WEBHAND-OVERLAY';
 
 // ───────────────────────── settle ─────────────────────────
 
@@ -325,7 +325,7 @@ export function formInput(el: Element, value: string): string {
     return `${role} is now ${el.getAttribute('aria-checked') === 'true' ? 'checked' : 'unchecked'}`;
   }
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-    if (el instanceof HTMLInputElement && el.type === 'password') throw new Error('Password fields are filled by the user, never by LocalPilot.');
+    if (el instanceof HTMLInputElement && el.type === 'password') throw new Error('Password fields are filled by the user, never by WebHand.');
     (el as HTMLElement).focus();
     valueSetter(el)?.call(el, value);
     fire(el, 'input', 'change');

@@ -5,7 +5,7 @@ import { dbClear } from '../../shared/db';
 
 const btn = 'rounded-md border border-zinc-300 px-2.5 py-1 text-xs font-medium dark:border-zinc-700';
 
-/** Export and clear what LocalPilot stores (all of it is on this computer only). */
+/** Export and clear what WebHand stores (all of it is on this computer only). */
 export function DataSection() {
   const [note, setNote] = useState<string | null>(null);
   return (
@@ -15,7 +15,7 @@ export function DataSection() {
         <button
           type="button"
           className={btn}
-          onClick={() => void listConversations().then((cs) => downloadText(`localpilot-history-${new Date().toISOString().slice(0, 10)}.json`, toJson(cs), 'application/json'))}
+          onClick={() => void listConversations().then((cs) => downloadText(`webhand-history-${new Date().toISOString().slice(0, 10)}.json`, toJson(cs), 'application/json'))}
         >
           Export chat history (JSON)
         </button>

@@ -1,5 +1,5 @@
 /** A tiny promise wrapper over IndexedDB: history and recordings (too big for chrome.storage). */
-const DB_NAME = 'localpilot';
+const DB_NAME = 'webhand';
 const VERSION = 1;
 export type StoreName = 'conversations' | 'recordings';
 

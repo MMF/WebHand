@@ -117,7 +117,7 @@ export function useChat() {
       if (id) {
         finish(id, (m) => ({
           ...m,
-          error: { code: 'UNKNOWN', message: 'LocalPilot’s background worker restarted. If a task was cut off, you can resume it.' },
+          error: { code: 'UNKNOWN', message: 'WebHand’s background worker restarted. If a task was cut off, you can resume it.' },
         }));
       }
       // Reconnect so the restarted worker can offer to resume the task.

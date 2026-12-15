@@ -107,5 +107,5 @@ test('coordinate clicks are hit-tested and report what was at the point; the vis
   await expect(page.locator('#target-status')).toHaveText('Right target clicked');
   expect(toolResult(1)).toMatch(/Clicked \(\d+,\d+\) → button "Right target" \[\d+\]/);
   // Overlay host exists (cursor lives in its closed shadow root); glow + cursor are off now.
-  await expect(page.locator('localpilot-overlay')).toHaveCount(1);
+  await expect(page.locator('webhand-overlay')).toHaveCount(1);
 });

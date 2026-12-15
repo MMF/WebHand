@@ -1,10 +1,10 @@
-import { LocalPilotError, type LPError } from '../shared/errors';
+import { WebHandError, type LPError } from '../shared/errors';
 import type { ProviderConfig } from '../shared/settings';
 
 const NAMES = { ollama: 'Ollama', openai: 'the model server' } as const;
 
 /**
- * fetch() wrapper that turns network and HTTP failures into actionable LocalPilotErrors.
+ * fetch() wrapper that turns network and HTTP failures into actionable WebHandErrors.
  * Exported pieces are pure so they can be unit tested.
  */
 export async function request(
@@ -16,12 +16,12 @@ export async function request(
   try {
     res = await fetch(url, init);
   } catch (err) {
-    if (init.signal?.aborted) throw new LocalPilotError({ code: 'ABORTED', message: 'Stopped.' });
-    throw new LocalPilotError(networkError(config, err));
+    if (init.signal?.aborted) throw new WebHandError({ code: 'ABORTED', message: 'Stopped.' });
+    throw new WebHandError(networkError(config, err));
   }
   if (!res.ok) {
     const body = await res.text().catch(() => '');
-    throw new LocalPilotError(httpError(config, res.status, body));
+    throw new WebHandError(httpError(config, res.status, body));
   }
   return res;
 }
@@ -89,6 +89,6 @@ export function httpError(config: ProviderConfig, status: number, body: string):
   return { code: 'HTTP_ERROR', message: `The model server returned an error (HTTP ${status}).`, detail };
 }
 
-export function badResponse(what: string): LocalPilotError {
-  return new LocalPilotError({ code: 'BAD_RESPONSE', message: `Unexpected response from the model server: ${what}` });
+export function badResponse(what: string): WebHandError {
+  return new WebHandError({ code: 'BAD_RESPONSE', message: `Unexpected response from the model server: ${what}` });
 }

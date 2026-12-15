@@ -69,7 +69,7 @@ export class GifRecorder {
     }
     enc.finish();
     const bytes = enc.bytes();
-    const name = (filename?.replace(/[\\/:*?"<>|]+/g, '_') || `localpilot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`).replace(/(\.gif)?$/i, '.gif');
+    const name = (filename?.replace(/[\\/:*?"<>|]+/g, '_') || `webhand-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}`).replace(/(\.gif)?$/i, '.gif');
     return { name, dataUrl: `data:image/gif;base64,${base64FromBytes(bytes)}`, frames: frames.length, bytes: bytes.length };
   }
 }

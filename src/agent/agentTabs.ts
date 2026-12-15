@@ -2,7 +2,7 @@ import { CdpSession } from '../background/cdp';
 import { createActionDriver, type ActionDriver, type DriverOptions, type OpenedTab } from '../background/actions';
 import { markAgentTab } from '../background/agentMarker';
 import { createPageDriver } from '../background/page';
-import { LocalPilotError } from '../shared/errors';
+import { WebHandError } from '../shared/errors';
 import type { AgentTab, AgentTabs, PageDriver } from '../tools/types';
 
 export interface TabDrivers {
@@ -12,7 +12,7 @@ export interface TabDrivers {
 
 /**
  * The tabs the agent may work in: the tab it started on, tabs its actions opened (window.open,
- * "Open in Word"…) and tabs it opened itself. New ones join a "LocalPilot" tab group so you
+ * "Open in Word"…) and tabs it opened itself. New ones join a "WebHand" tab group so you
  * can see what it opened. Tools can only ever reach these tabs.
  */
 export class AgentTabSet implements AgentTabs {
@@ -72,14 +72,14 @@ export class AgentTabSet implements AgentTabs {
         // windowId matters: the default is the last-focused window, which may be a popup.
         const ids = [...new Set([start.id ?? this.current, ...newIds])] as [number, ...number[]];
         this.groupId = await chrome.tabs.group({ tabIds: ids, createProperties: { windowId: start.windowId } });
-        await chrome.tabGroups?.update(this.groupId, { title: 'LocalPilot', color: 'purple' }).catch(() => {});
+        await chrome.tabGroups?.update(this.groupId, { title: 'WebHand', color: 'purple' }).catch(() => {});
       } else {
         await chrome.tabs.group({ groupId: this.groupId, tabIds: newIds });
       }
       return true;
     } catch (err) {
       // Popups and other non-normal windows can't be grouped; the tab is still tracked.
-      if (last) console.warn('[LocalPilot] could not group tabs:', err instanceof Error ? err.message : err);
+      if (last) console.warn('[WebHand] could not group tabs:', err instanceof Error ? err.message : err);
       return false;
     }
   }
@@ -113,10 +113,10 @@ export class AgentTabSet implements AgentTabs {
   async switchTo(tabId: number): Promise<PageDriver> {
     if (!this.ids.includes(tabId)) {
       const mine = (await this.list()).map((t) => `${t.id} ("${t.title}")`).join(', ');
-      throw new LocalPilotError({ code: 'NO_TAB', message: `Tab ${tabId} is not one of your tabs. Your tabs: ${mine}.` });
+      throw new WebHandError({ code: 'NO_TAB', message: `Tab ${tabId} is not one of your tabs. Your tabs: ${mine}.` });
     }
     const t = await chrome.tabs.get(tabId).catch(() => null);
-    if (!t) throw new LocalPilotError({ code: 'NO_TAB', message: `Tab ${tabId} has been closed.` });
+    if (!t) throw new WebHandError({ code: 'NO_TAB', message: `Tab ${tabId} has been closed.` });
     const wasMarked = this.marked.has(this.current);
     if (wasMarked) {
       this.marked.delete(this.current);
@@ -132,7 +132,7 @@ export class AgentTabSet implements AgentTabs {
   async open(url: string, active: boolean): Promise<AgentTab> {
     const from = await chrome.tabs.get(this.current).catch(() => null);
     const t = await chrome.tabs.create({ url, active, ...(from ? { windowId: from.windowId, index: from.index + 1, openerTabId: from.id } : {}) });
-    if (t.id === undefined) throw new LocalPilotError({ code: 'NO_TAB', message: 'Chrome did not open the tab.' });
+    if (t.id === undefined) throw new WebHandError({ code: 'NO_TAB', message: 'Chrome did not open the tab.' });
     this.ids.push(t.id);
     await this.group([t.id]);
     this.opts.onChange?.();
@@ -140,8 +140,8 @@ export class AgentTabSet implements AgentTabs {
   }
 
   async close(tabId: number): Promise<void> {
-    if (!this.ids.includes(tabId)) throw new LocalPilotError({ code: 'NO_TAB', message: `Tab ${tabId} is not one of your tabs, so it can't be closed.` });
-    if (tabId === this.ids[0]) throw new LocalPilotError({ code: 'NO_TAB', message: "That is the user's own tab, where the task started; it stays open." });
+    if (!this.ids.includes(tabId)) throw new WebHandError({ code: 'NO_TAB', message: `Tab ${tabId} is not one of your tabs, so it can't be closed.` });
+    if (tabId === this.ids[0]) throw new WebHandError({ code: 'NO_TAB', message: "That is the user's own tab, where the task started; it stays open." });
     await this.drivers.get(tabId)?.act.dispose().catch(() => {});
     this.drivers.delete(tabId);
     this.marked.delete(tabId);

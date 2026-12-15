@@ -1,5 +1,5 @@
-// One-time: generate the RSA key that pins LocalPilot's extension ID.
-// Writes the private key to .keys/localpilot.pem (gitignored; only needed to pack a .crx)
+// One-time: generate the RSA key that pins WebHand's extension ID.
+// Writes the private key to .keys/webhand.pem (gitignored; only needed to pack a .crx)
 // and the public key + derived ID to extension-key.json (committed).
 // Refuses to overwrite: a new key means a new extension ID (and new OLLAMA_ORIGINS).
 import { generateKeyPairSync, createHash } from 'node:crypto';
@@ -16,7 +16,7 @@ const der = publicKey.export({ type: 'spki', format: 'der' });
 const id = extensionId(der);
 
 mkdirSync(new URL('../.keys/', import.meta.url), { recursive: true });
-writeFileSync(new URL('../.keys/localpilot.pem', import.meta.url), privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
+writeFileSync(new URL('../.keys/webhand.pem', import.meta.url), privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 });
 writeFileSync(OUT, `${JSON.stringify({ id, key: der.toString('base64') }, null, 2)}\n`);
 console.log(`Extension ID: ${id}`);
 

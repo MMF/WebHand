@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OllamaProvider } from '../../src/providers/ollama';
 import { OpenAICompatProvider } from '../../src/providers/openaiCompat';
 import type { ChatChunk } from '../../src/providers/types';
-import { LocalPilotError } from '../../src/shared/errors';
+import { WebHandError } from '../../src/shared/errors';
 import { collect, streamOf } from './helpers';
 
 const signal = new AbortController().signal;
@@ -77,7 +77,7 @@ describe('OllamaProvider', () => {
   it('throws PROVIDER_UNREACHABLE when fetch fails', async () => {
     mockFetch(new TypeError('Failed to fetch'));
     const err = await p.listModels().catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(LocalPilotError);
+    expect(err).toBeInstanceOf(WebHandError);
     expect(err).toMatchObject({ code: 'PROVIDER_UNREACHABLE' });
   });
 

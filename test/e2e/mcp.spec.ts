@@ -11,11 +11,11 @@ const sock = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lp-sock-')), 'b.so
 const { id } = JSON.parse(fs.readFileSync('extension-key.json', 'utf8')) as { id: string };
 // What `npm run mcp:install` does, but into this test profile and with a private socket.
 const launcher = path.join(profile, 'host.sh');
-fs.writeFileSync(launcher, `#!/bin/sh\nLOCALPILOT_BRIDGE_SOCK="${sock}" exec "${process.execPath}" "${path.resolve('mcp/host.mjs')}" "$@"\n`, { mode: 0o755 });
+fs.writeFileSync(launcher, `#!/bin/sh\nWEBHAND_BRIDGE_SOCK="${sock}" exec "${process.execPath}" "${path.resolve('mcp/host.mjs')}" "$@"\n`, { mode: 0o755 });
 fs.mkdirSync(path.join(profile, 'NativeMessagingHosts'), { recursive: true });
 fs.writeFileSync(
-  path.join(profile, 'NativeMessagingHosts', 'com.localpilot.bridge.json'),
-  JSON.stringify({ name: 'com.localpilot.bridge', description: 'test', path: launcher, type: 'stdio', allowed_origins: [`chrome-extension://${id}/`] }),
+  path.join(profile, 'NativeMessagingHosts', 'com.webhand.bridge.json'),
+  JSON.stringify({ name: 'com.webhand.bridge', description: 'test', path: launcher, type: 'stdio', allowed_origins: [`chrome-extension://${id}/`] }),
 );
 
 test.use({ userDataDir: profile });
@@ -31,7 +31,7 @@ test.afterAll(async () => {
 });
 
 function mcpClient() {
-  const proc: ChildProcessWithoutNullStreams = spawn(process.execPath, ['mcp/server.mjs'], { env: { ...process.env, LOCALPILOT_BRIDGE_SOCK: sock } });
+  const proc: ChildProcessWithoutNullStreams = spawn(process.execPath, ['mcp/server.mjs'], { env: { ...process.env, WEBHAND_BRIDGE_SOCK: sock } });
   const out = new Map<number, { result?: Record<string, unknown>; error?: { message: string } }>();
   let buf = '';
   proc.stdout.on('data', (c: Buffer) => {
@@ -54,7 +54,7 @@ function mcpClient() {
   };
 }
 
-test('an MCP client lists LocalPilot tools and drives a page through the extension', async ({ context, worker }) => {
+test('an MCP client lists WebHand tools and drives a page through the extension', async ({ context, worker }) => {
   await worker.evaluate(async () => {
     const { settings } = (await chrome.storage.local.get('settings')) as { settings?: Record<string, unknown> };
     await chrome.storage.local.set({ settings: { ...(settings ?? {}), mcpBridge: true }, sitePermissions: { '127.0.0.1': 'auto' } });
@@ -66,7 +66,7 @@ test('an MCP client lists LocalPilot tools and drives a page through the extensi
 
   const mcp = mcpClient();
   try {
-    expect((await mcp.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } })).result).toMatchObject({ serverInfo: { name: 'localpilot' } });
+    expect((await mcp.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } })).result).toMatchObject({ serverInfo: { name: 'webhand' } });
     const list = (await mcp.rpc('tools/list')).result as { tools: { name: string; inputSchema: { type: string } }[] };
     const names = list.tools.map((t) => t.name);
     expect(names).toEqual(expect.arrayContaining(['read_page', 'click', 'type', 'navigate', 'screenshot', 'extract_table', 'read_console']));

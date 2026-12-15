@@ -1,5 +1,5 @@
 /**
- * Right-click: "Ask LocalPilot about this page / selection / image". Opens the side panel
+ * Right-click: "Ask WebHand about this page / selection / image". Opens the side panel
  * (the click is the user gesture) and hands it a prompt via session storage.
  */
 import { encodeJpeg } from './images';
@@ -20,10 +20,10 @@ export interface ComposeRequest {
 
 function createMenus(): void {
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({ id: 'lp-page', title: 'Ask LocalPilot about this page', contexts: ['page'] });
-    chrome.contextMenus.create({ id: 'lp-summarize', title: 'Summarize this page with LocalPilot', contexts: ['page'] });
-    chrome.contextMenus.create({ id: 'lp-selection', title: 'Ask LocalPilot about “%s”', contexts: ['selection'] });
-    chrome.contextMenus.create({ id: 'lp-image', title: 'Ask LocalPilot about this image', contexts: ['image'] });
+    chrome.contextMenus.create({ id: 'lp-page', title: 'Ask WebHand about this page', contexts: ['page'] });
+    chrome.contextMenus.create({ id: 'lp-summarize', title: 'Summarize this page with WebHand', contexts: ['page'] });
+    chrome.contextMenus.create({ id: 'lp-selection', title: 'Ask WebHand about “%s”', contexts: ['selection'] });
+    chrome.contextMenus.create({ id: 'lp-image', title: 'Ask WebHand about this image', contexts: ['image'] });
   });
 }
 

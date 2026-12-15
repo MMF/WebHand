@@ -1,4 +1,4 @@
-import { LocalPilotError } from '../shared/errors';
+import { WebHandError } from '../shared/errors';
 import { arr, isRecord, num, str } from '../shared/guards';
 import { normalizeBaseUrl, type ProviderConfig } from '../shared/settings';
 import { badResponse, request } from './http';
@@ -73,7 +73,7 @@ export class OpenAICompatProvider implements Provider {
       }
       if (!isRecord(json)) continue;
       if (isRecord(json.error)) {
-        throw new LocalPilotError({
+        throw new WebHandError({
           code: 'HTTP_ERROR',
           message: `Model server: ${str(json.error.message) ?? 'unknown error'}`,
         });
