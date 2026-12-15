@@ -4,15 +4,13 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'upload_file',
-  description:
-    'Upload a file into a file input or drop zone (by ref). The user picks the file in the side panel and approves: ' +
-    'say which file you need in "file", e.g. "your CV as a PDF".',
+  description: 'Upload a file the user picks into a file input or drop zone.',
   schema: {
     type: 'object',
     properties: {
-      ref: { type: 'integer', description: 'The file input, its button, or the drop zone.' },
+      ref: { type: 'integer' },
       file: { type: 'string', description: 'Which file the user should pick.' },
-      reason: { type: 'string', description: 'Only when repeating a blocked upload: why a second one is needed.' },
+      reason: { type: 'string', description: 'Only to repeat a blocked upload: why again.' },
     },
     required: ['ref', 'file'],
   },

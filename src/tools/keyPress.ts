@@ -4,10 +4,12 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'key_press',
-  description: 'Press a key or shortcut on the focused element, e.g. "Enter", "Escape", "Tab", "ArrowDown", "Control+a".',
+  description: 'Press a key or shortcut on the focused element.',
   schema: {
     type: 'object',
-    properties: { keys: { type: 'string', description: 'Key or combo joined by +, e.g. "Shift+Tab".' } },
+    properties: {
+      keys: { type: 'string', description: 'E.g. "Enter" or "Control+a".' },
+    },
     required: ['keys'],
   },
   async requiresApproval({ keys }, ctx) {

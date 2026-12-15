@@ -2,14 +2,12 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'notes',
-  description:
-    'Your scratchpad for this task: action "add" saves a short note (facts you found, progress, values to reuse); "read" lists them. ' +
-    'Notes stay visible to you even after older steps are trimmed from the context.',
+  description: 'Save short notes that stay visible after older steps are trimmed.',
   schema: {
     type: 'object',
     properties: {
       action: { type: 'string', enum: ['add', 'read'] },
-      text: { type: 'string', description: 'The note (for add).' },
+      text: { type: 'string' },
     },
     required: ['action'],
   },

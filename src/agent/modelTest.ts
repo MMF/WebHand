@@ -8,7 +8,7 @@ import type { ThinkValue } from '../providers/think';
 import { toLPError } from '../shared/errors';
 import { isRecord } from '../shared/guards';
 import { LOW_CONTEXT } from './autoContext';
-import { replyTokens } from './contextBudget';
+import { estimateRequest, replyTokens } from './contextBudget';
 
 export type CheckId = 'tool-call' | 'nested' | 'image' | 'loop' | 'context';
 export type CheckStatus = 'waiting' | 'running' | 'pass' | 'fail' | 'skip';
@@ -140,7 +140,7 @@ export async function runModelTest(d: TestDeps): Promise<{ tokensPerSecond?: num
       const call = r.calls[0];
       if (!call) return noCall(r);
       if (call.arguments.url !== URL_ASKED) return fail(`Called ${call.name} with ${JSON.stringify(call.arguments).slice(0, 100)}`);
-      return pass(`${call.name} with the exact URL, out of ${d.agentTools.length} tools`);
+      return pass(`${call.name} with the exact URL, out of ${d.agentTools.length} tools (~${estimateRequest([], d.agentTools).toLocaleString('en-US')} tokens of definitions)`);
     },
     async nested(signal) {
       const r = await ask([{ role: 'user', content: 'Create an invoice for Mona Adel (mona@example.com): 1 desk at 250 and 4 chairs at 80 each.' }], [INVOICE], signal);

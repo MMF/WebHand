@@ -5,14 +5,12 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'extract_data',
-  description:
-    'Extract structured data from the current page as JSON matching a JSON Schema you give (e.g. {"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"price":{"type":"number"}}}}). ' +
-    'Returns validated JSON. instruction says what to pick.',
+  description: 'Extract data from the current page as JSON that matches a JSON Schema.',
   schema: {
     type: 'object',
     properties: {
-      schema: { type: 'string', format: 'json', description: 'JSON Schema of the result (as JSON).' },
-      instruction: { type: 'string', description: 'What to extract, e.g. "all products in the list".' },
+      schema: { type: 'string', format: 'json', description: 'JSON Schema of the result.' },
+      instruction: { type: 'string', description: 'What to extract.' },
     },
     required: ['schema'],
   },

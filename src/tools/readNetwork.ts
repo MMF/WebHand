@@ -3,14 +3,13 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'read_network',
-  description:
-    'List the network requests the page made since WebHand attached: method, status, type, size, time. Filter by URL pattern (regex), status (e.g. 404 or "4xx") or failed only.',
+  description: "List the page's network requests with method, status, type, size and time.",
   schema: {
     type: 'object',
     properties: {
-      url_pattern: { type: 'string' },
-      status: { type: 'string', description: 'Exact code ("500") or class ("4xx", "5xx").' },
-      failed_only: { type: 'boolean', description: 'Only requests with an HTTP error or network failure.' },
+      url_pattern: { type: 'string', description: 'Regex.' },
+      status: { type: 'string', description: 'E.g. "404" or "5xx".' },
+      failed_only: { type: 'boolean' },
       limit: { type: 'integer', minimum: 1, maximum: 200 },
     },
   },

@@ -3,8 +3,14 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'bookmarks',
-  description: "Search the user's bookmarks by words in the title or URL. Returns title, URL and folder.",
-  schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
+  description: "Search the user's bookmarks by title or URL.",
+  schema: {
+    type: 'object',
+    properties: {
+      query: { type: 'string' },
+    },
+    required: ['query'],
+  },
   requiresApproval: false,
   async execute({ query }) {
     if (!(await chrome.permissions.contains({ permissions: ['bookmarks'] }))) return { ok: false, error: { code: 'UNKNOWN', message: 'Bookmark search is turned off. The user can turn on "History and bookmarks" in WebHand settings.' } };

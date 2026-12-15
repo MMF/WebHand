@@ -2,14 +2,12 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'ask_user',
-  description:
-    'Ask the user a question and wait for the answer, with optional answer buttons. Use it for sign-ins, CAPTCHAs, 2FA codes, ' +
-    'missing details, and when several choices fit. Never guess when the user should decide.',
+  description: 'Ask the user a question and wait for the answer: sign-ins, CAPTCHAs, codes, missing details, or a choice that is theirs.',
   schema: {
     type: 'object',
     properties: {
       question: { type: 'string' },
-      options: { type: 'array', items: { type: 'string' }, maxItems: 6, description: 'Short answer choices shown as buttons.' },
+      options: { type: 'array', items: { type: 'string' }, maxItems: 6, description: 'Answer buttons.' },
     },
     required: ['question'],
   },

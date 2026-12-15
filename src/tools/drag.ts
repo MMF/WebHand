@@ -3,9 +3,7 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'drag',
-  description:
-    'Drag one element onto another (or between viewport points): from_ref → to_ref, or from_x/from_y → to_x/to_y. ' +
-    'For sliders, sortable lists, kanban cards and drop zones.',
+  description: 'Drag one element onto another, by refs or by viewport points.',
   schema: {
     type: 'object',
     properties: {

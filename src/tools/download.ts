@@ -5,14 +5,13 @@ const safeName = (s: string) => s.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').re
 
 export default defineTool({
   name: 'download',
-  description:
-    'Download a file to the Downloads folder: from a URL, or text content you made (e.g. CSV from extract_table). Always asks the user first.',
+  description: 'Save a file to the Downloads folder, from a URL or from text content.',
   schema: {
     type: 'object',
     properties: {
-      url: { type: 'string', description: 'http(s) URL of the file.' },
+      url: { type: 'string' },
       content: { type: 'string', description: 'Text to save instead of a URL.' },
-      filename: { type: 'string', description: 'File name, e.g. "report.csv".' },
+      filename: { type: 'string' },
     },
     required: ['filename'],
   },

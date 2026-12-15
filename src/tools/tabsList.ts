@@ -11,8 +11,7 @@ const who = (t: AgentTab) =>
 
 export default defineTool({
   name: 'tabs_list',
-  description:
-    "List every tab in your tab group, as open in Chrome right now, with tab_id, title, URL and who opened it: the user's original tab, you in this task, or you in an earlier task.",
+  description: 'List your open tabs with tab_id, title, URL and who opened them.',
   schema: { type: 'object', properties: {} },
   requiresApproval: false,
   async execute(_args, ctx) {

@@ -3,14 +3,12 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'look',
-  description:
-    'Look at the page and answer a visual question ("which chart bar is highest?", "where is the red error?"). ' +
-    'Uses your own vision, or the configured vision model when you cannot see images. ref limits it to one element.',
+  description: 'Look at the page, or one element, and answer a visual question.',
   schema: {
     type: 'object',
     properties: {
-      question: { type: 'string', description: 'What you want to know from the picture.' },
-      ref: { type: 'integer', description: 'Only look at this element.' },
+      question: { type: 'string' },
+      ref: { type: 'integer' },
     },
     required: ['question'],
   },

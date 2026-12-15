@@ -5,18 +5,15 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'type',
-  description:
-    'Type text into a text field or editor by ref (only textboxes, search boxes, text areas and editors; not buttons or links). ' +
-    'clear=true replaces the current content; submit=true presses Enter afterwards. ' +
-    'Never use it for passwords: ask the user to type passwords themselves.',
+  description: 'Type into a text field or editor by ref, never a password.',
   schema: {
     type: 'object',
     properties: {
       ref: { type: 'integer' },
       text: { type: 'string' },
-      clear: { type: 'boolean', description: 'Replace the existing text (default false).' },
-      submit: { type: 'boolean', description: 'Press Enter after typing.' },
-      reason: { type: 'string', description: 'Only when repeating a blocked submit: why a second one is needed.' },
+      clear: { type: 'boolean', description: 'Replace the existing text.' },
+      submit: { type: 'boolean', description: 'Press Enter afterwards.' },
+      reason: { type: 'string', description: 'Only to repeat a blocked submit: why again.' },
     },
     required: ['ref', 'text'],
   },

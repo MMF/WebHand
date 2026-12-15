@@ -2,13 +2,12 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'record_gif',
-  description:
-    'Record your actions as an animated GIF for the user: "start" before the steps to show, "stop" at the end. Each action adds a frame before and after it. The GIF is offered to the user in the panel.',
+  description: 'Record your actions as an animated GIF for the user: start before them, stop after.',
   schema: {
     type: 'object',
     properties: {
       action: { type: 'string', enum: ['start', 'stop'] },
-      filename: { type: 'string', description: 'For stop, e.g. "checkout-flow.gif".' },
+      filename: { type: 'string' },
     },
     required: ['action'],
   },

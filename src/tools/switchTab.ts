@@ -4,9 +4,14 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'switch_tab',
-  description:
-    "Work in another of your tabs: the one you started in, or a tab one of your actions opened (the result said NEW TAB with its tab_id). Returns that tab's page outline.",
-  schema: { type: 'object', properties: { tab_id: { type: 'integer' } }, required: ['tab_id'] },
+  description: 'Work in another of your tabs; returns its page outline.',
+  schema: {
+    type: 'object',
+    properties: {
+      tab_id: { type: 'integer' },
+    },
+    required: ['tab_id'],
+  },
   requiresApproval: false,
   async execute({ tab_id }, ctx) {
     const page = await ctx.tabs.switchTo(tab_id);

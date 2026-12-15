@@ -3,10 +3,14 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'find',
-  description:
-    'Find elements by their text or name, e.g. "Security" or "Save button". Scrolls long and virtualized lists to bring matches into the page. ' +
-    'Returns matching outline lines with refs, best first.',
-  schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
+  description: 'Find elements by text or name, scrolling long lists to reach them; returns their refs.',
+  schema: {
+    type: 'object',
+    properties: {
+      query: { type: 'string' },
+    },
+    required: ['query'],
+  },
   requiresApproval: false,
   async execute({ query }, ctx) {
     const { matches, scrolled } = await ctx.act.find(query);

@@ -10,13 +10,15 @@ export interface PromptOptions {
   canAct: boolean;
   /** Tabs the agent may have open at once. */
   maxTabs?: number;
+  /** `tools` are only the common ones; the rest join later or through more_tools. */
+  moreTools?: boolean;
   /** A scheduled run: the user reads only the answer, in a notification. */
   unattended?: boolean;
 }
 
 const firstSentence = (s: string) => /^.*?[.!?](\s|$)/.exec(s)?.[0].trim() ?? s;
 
-export function buildSystemPrompt({ tools, vision: seesImages, describedImages = false, canAct, maxTabs = 6, unattended = false }: PromptOptions): string {
+export function buildSystemPrompt({ tools, vision: seesImages, describedImages = false, canAct, maxTabs = 6, moreTools = false, unattended = false }: PromptOptions): string {
   const vision = seesImages || describedImages;
   const toolLines = tools.map((t) => `- ${t.name}: ${firstSentence(t.description)}`).join('\n');
   return `You are WebHand, a browser assistant that runs entirely on the user's own computer with a local model. You live in Chrome's side panel and help the user with the web page in their current tab.
@@ -29,7 +31,7 @@ Each user message comes with the current tab's URL, title and an outline of the 
 Bracketed numbers are element refs. Indentation shows nesting. Rows of tables and file lists are summarized as row "cell | cell | cell". "(offscreen)" marks elements outside the visible area. Lines without a ref are visible text.${seesImages ? '\nA screenshot of the visible area may also be attached.' : ''}${describedImages ? '\nYou cannot see images yourself: screenshot and zoom return a text description from a separate vision model, with (x, y) pixel positions in the image. Pass "question" to say what to look for.' : ''}
 
 ## Tools
-${toolLines || '(none)'}
+${toolLines || '(none)'}${moreTools ? '\nOther tools join when the page or task needs them. If you need one you do not have yet, load it with more_tools.' : ''}
 For questions, the outline attached to the message is usually enough: use get_text for full article text, find for items that aren't in the outline${vision ? ', screenshot to check the visual layout' : ''}.${canAct ? `
 
 ## Acting on the page

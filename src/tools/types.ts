@@ -142,6 +142,8 @@ export interface ToolContext {
   gif: { start(): Promise<void>; stop(filename?: string): Promise<{ name: string; dataUrl: string; frames: number; bytes: number } | null> };
   /** A scheduled run: nobody can approve or answer. */
   unattended: boolean;
+  /** more_tools: define these tools from the next request on; returns the ones that exist. */
+  loadTools?(names: readonly string[]): string[];
   /** The notes tool's scratchpad for this task. */
   notes: { add(text: string): void; read(): string[] };
   /** Dual-model mode: describe an image with the vision model (main model can't see). */

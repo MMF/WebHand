@@ -2,7 +2,7 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'wait',
-  description: 'Wait: for ms milliseconds, or until for_text appears on the page, or until for_selector matches (max 30 s).',
+  description: 'Wait for a time, a text or a CSS selector, at most 30 s.',
   schema: {
     type: 'object',
     properties: {

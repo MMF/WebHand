@@ -4,8 +4,7 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'handle_dialog',
-  description:
-    'Answer the JavaScript dialog (alert, confirm, prompt, "leave page?") that is blocking the page: action "accept" (OK) or "dismiss" (Cancel); text fills a prompt.',
+  description: 'Answer the JavaScript dialog that is blocking the page.',
   schema: {
     type: 'object',
     properties: {

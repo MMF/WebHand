@@ -4,18 +4,12 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'read_page',
-  description:
-    'Get a fresh outline of the current page: one line per element, e.g. [12] button "Sign in". ' +
-    'Numbers in brackets are element refs. On big pages, sections that are off screen are shortened to one line and long tables to their first rows: scroll there and read again, or use find or extract_table. Use it after the page changes, or with filter "interactive" to list only controls.',
+  description: 'Get a fresh outline of the page with element refs; off-screen sections of big pages are shortened.',
   schema: {
     type: 'object',
     properties: {
-      filter: {
-        type: 'string',
-        enum: ['interactive', 'all'],
-        description: '"all" (default): text, headings and controls. "interactive": only things you can click or type into.',
-      },
-      max_chars: { type: 'integer', minimum: 500, maximum: 100000, description: 'Size limit for the outline. Default 12000, at most 18000.' },
+      filter: { type: 'string', enum: ['interactive', 'all'], description: '"interactive": only controls.' },
+      max_chars: { type: 'integer', minimum: 500, maximum: 100000, description: 'Default 12000, at most 18000.' },
     },
   },
   requiresApproval: false,

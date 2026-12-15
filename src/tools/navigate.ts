@@ -4,10 +4,12 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'navigate',
-  description: 'Go to a URL in the current tab, or "back" / "forward" in its history.',
+  description: 'Go to a URL in the current tab.',
   schema: {
     type: 'object',
-    properties: { url: { type: 'string', description: 'Absolute http(s) URL, "back" or "forward".' } },
+    properties: {
+      url: { type: 'string', description: 'http(s) URL, "back" or "forward".' },
+    },
     required: ['url'],
   },
   requiresApproval: false,

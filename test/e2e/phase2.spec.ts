@@ -106,7 +106,7 @@ test('thinking selector: defaults to Low, sends string levels, per chat', async 
   expect(ollama.requests.at(-1)!.think).toBe('low');
   // Context: min(auto 32768, model max 32768, loaded 12288) = 12288 → shown as 12K.
   await expect(panel.getByText(/12K ctx/).first()).toBeVisible();
-  await expect(panel.getByText(/12K ctx/).first()).toHaveAttribute('title', /smallest of auto 32768, model max 32768, loaded 12288/);
+  await expect(panel.getByText(/12K ctx/).first()).toHaveAttribute('title', /smallest of auto 32768, model max 32768, loaded 12288\..*Tool definitions: ~[\d,]+ tokens \(17 tools\)/);
   await select.selectOption('max');
   await ask(panel, 'again');
   expect(ollama.requests.at(-1)!.think).toBe('max');

@@ -3,12 +3,12 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'search_history',
-  description: "Search the user's browsing history by words in the title or URL (e.g. to find a page they visited). Returns title, URL and last visit.",
+  description: "Search the user's browsing history by title or URL.",
   schema: {
     type: 'object',
     properties: {
-      query: { type: 'string', description: 'Words to look for; empty lists the most recent pages.' },
-      days: { type: 'integer', minimum: 1, maximum: 365, description: 'How far back (default 30 days).' },
+      query: { type: 'string', description: 'Empty: the most recent pages.' },
+      days: { type: 'integer', minimum: 1, maximum: 365, description: 'Default 30.' },
       max_results: { type: 'integer', minimum: 1, maximum: 50 },
     },
     required: ['query'],

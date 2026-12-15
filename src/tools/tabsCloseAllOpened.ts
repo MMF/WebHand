@@ -6,14 +6,12 @@ const count = (n: number) => `${n} tab${n === 1 ? '' : 's'}`;
 
 export default defineTool({
   name: 'tabs_close_all_opened',
-  description:
-    'Close every tab WebHand opened, in this task and earlier ones. Use it for "close the tabs you opened". ' +
-    "The user's own tabs stay open. The result says exactly which tabs closed and which are still open.",
+  description: 'Close every tab WebHand opened, in this task and earlier ones.',
   schema: {
     type: 'object',
     properties: {
-      keep_original: { type: 'boolean', description: "Keep the user's original tab (default true). false closes it too, and asks the user first." },
-      include_unrecorded: { type: 'boolean', description: 'Also close tabs in the WebHand group that have no record of who opened them (default false). Asks the user first. Only use it when a result listed such tabs and the user wants them closed.' },
+      keep_original: { type: 'boolean', description: "Default true: the user's own tab stays." },
+      include_unrecorded: { type: 'boolean', description: 'Also tabs a result listed as having no record, if the user wants that.' },
     },
   },
   async requiresApproval({ keep_original, include_unrecorded }, ctx) {

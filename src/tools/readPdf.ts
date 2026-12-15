@@ -5,12 +5,12 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'read_pdf',
-  description: 'Read the text of the PDF open in the current tab (or at url). pages picks a range like "1-3"; long PDFs are cut to fit.',
+  description: 'Read the text of the PDF in the current tab, or at url.',
   schema: {
     type: 'object',
     properties: {
-      url: { type: 'string', description: 'PDF URL; default: the current tab.' },
-      pages: { type: 'string', description: 'Page range, e.g. "2" or "1-5".' },
+      url: { type: 'string' },
+      pages: { type: 'string', description: 'E.g. "2" or "1-5".' },
     },
   },
   requiresApproval: false,

@@ -29,6 +29,7 @@ import { LoopDetector } from './loopDetector';
 import { composeUserMessage } from './pageContext';
 import { buildSystemPrompt } from './prompt';
 import { tabsOpenedBy } from './tabRegistry';
+import { neededTools, Toolset, toolTokens } from './toolset';
 import { taskStore, type TaskState } from './taskStore';
 
 export interface TurnInput {
@@ -145,8 +146,10 @@ interface Env {
   fallback: boolean;
   /** The agent's tabs (null when there is no web tab to work with). */
   tabs: AgentTabSet | null;
-  /** Tools offered this turn (Page Q&A mode offers no actions). */
+  /** Tools allowed this turn (Page Q&A mode allows no actions). */
   tools: readonly Tool[];
+  /** The ones defined in the request. */
+  toolset: Toolset;
   limits: ContextLimits;
   numCtx: number;
 }
@@ -173,14 +176,16 @@ async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSi
       look = createLooker(provider, settings.visionModel, Math.min(numCtx, 16384), signal);
     }
   }
+  // run_js only exists when turned on in settings (and then asks every time).
+  const tools = input.mode === 'ask' ? QA_TOOLS : settings.allowRunJs ? TOOLS : TOOLS.filter((t) => !OPT_IN_TOOLS.has(t.name));
   return {
     settings,
     provider,
     info,
     vision,
     look,
-    // run_js only exists when turned on in settings (and then asks every time).
-    tools: input.mode === 'ask' ? QA_TOOLS : settings.allowRunJs ? TOOLS : TOOLS.filter((t) => !OPT_IN_TOOLS.has(t.name)),
+    tools,
+    toolset: new Toolset(tools),
     // Known capabilities without "tools" → JSON fallback. Unknown → try native, fall back if refused.
     fallback: Boolean(info.capabilities && !info.capabilities.includes('tools')),
     tabs:
@@ -198,8 +203,8 @@ async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSi
 }
 
 function systemPrompt(env: Env, unattended = false, json = env.fallback): string {
-  const base = buildSystemPrompt({ tools: env.tools, vision: env.vision, describedImages: env.look !== null, canAct: env.tabs !== null && env.tools !== QA_TOOLS, maxTabs: env.settings.maxAgentTabs, unattended });
-  return json ? `${base}\n\n${fallbackInstructions(env.tools.map((t) => ({ name: t.name, description: t.description, schema: t.schema })))}` : base;
+  const base = buildSystemPrompt({ tools: env.toolset.core, moreTools: true, vision: env.vision, describedImages: env.look !== null, canAct: env.tabs !== null && env.tools !== QA_TOOLS, maxTabs: env.settings.maxAgentTabs, unattended });
+  return json ? `${base}\n\n${fallbackInstructions(env.toolset.offered().map((t) => ({ name: t.name, description: t.description, schema: t.schema })))}` : base;
 }
 
 export async function runTurn(input: TurnInput, signal: AbortSignal, send: Send): Promise<void> {
@@ -316,6 +321,11 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
   /** A text answer that hit the length limit is continued; this is what came before. */
   let partial = '';
   let continued = 0;
+  /** Messages already searched for hints that a rare tool is needed. */
+  let searched = 0;
+  /** JSON mode: how many tools the system prompt describes. */
+  let toolsInPrompt = env.toolset.offered().length;
+  const toolNames = () => [...env.tools.map((t) => t.name), 'more_tools'];
   let nudged = false;
   /** Action tools ran in this turn: then the task should end with done. */
   let acted = false;
@@ -368,6 +378,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
       const compacted = messages.map((m) =>
         m.toolCallId && m.toolCallId !== latestPage && state.pageStateIds.includes(m.toolCallId) ? { ...m, content: summaries.get(m.toolCallId) ?? m.content } : m,
       );
+      await updateTools();
       let reply: Reply;
       try {
         reply = await askModel(compacted);
@@ -375,6 +386,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
         if (err instanceof WebHandError && err.code === 'NO_TOOL_SUPPORT' && !env.fallback) {
           env.fallback = true;
           messages[0] = { role: 'system', content: systemPrompt(env, input.unattended) };
+          toolsInPrompt = env.toolset.offered().length;
           state.step--;
           continue;
         }
@@ -385,7 +397,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
 
       let fallbackCalls = false;
       if (!calls.length) {
-        const parsed = parseToolCalls(content, env.tools.map((t) => t.name));
+        const parsed = parseToolCalls(content, toolNames());
         // Native models sometimes write the call as text: accept it when that's all they wrote.
         if (parsed.calls.length && (json || parsed.text.length < 200)) {
           calls = parsed.calls.map((c, i) => ({ id: `fb-${step}-${i}`, name: c.name, arguments: c.arguments }));
@@ -500,6 +512,35 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     if (left.length) send({ type: 'task/tabs', requestId, open: left.map(({ title, url }) => ({ title, url })) });
   }
 
+  /** Define the rare tools that the request, the page or the state of the task now calls for. */
+  async function updateTools(): Promise<void> {
+    const fresh = messages
+      .slice(Math.max(1, searched))
+      .filter((m) => m.role !== 'assistant')
+      .map((m) => m.content)
+      .join('\n');
+    searched = messages.length;
+    const drv = env.tabs?.drv();
+    const tab = await drv?.page.getTab().catch(() => null);
+    env.toolset.load(
+      neededTools(
+        {
+          request: input.userText,
+          fresh,
+          url: tab?.url,
+          tabs: env.tabs ? (await env.tabs.list().catch(() => [])).length : 0,
+          dialogOpen: Boolean(drv?.act.dialog()),
+          trimmed: trimmed.droppedMessages > 0 || trimmed.compactedToolResults > 0,
+        },
+        env.tools,
+      ),
+    );
+    const n = env.toolset.offered().length;
+    // JSON mode describes the tools in the system prompt.
+    if (env.fallback && n !== toolsInPrompt) messages[0] = { role: 'system', content: systemPrompt(env, input.unattended) };
+    toolsInPrompt = n;
+  }
+
   /**
    * Ask for the next step. A reply that was cut off or isn't a valid tool call must not end
    * the task, so it is asked for again: as it was, then with much less context and little
@@ -514,7 +555,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
       const hard = attempt >= 2;
       const json = env.fallback || attempt === 3;
       const think = hard && input.think ? resolveThink(env.info, 'low') : input.think;
-      const tools = json ? undefined : toolSpecs(env.tools);
+      const tools = json ? undefined : toolSpecs(env.toolset.offered());
       const reserve = replyTokens(input.think, budget.tokens);
       const system: ChatMessage = json && !env.fallback ? { role: 'system', content: systemPrompt(env, input.unattended, true) } : (history[0] as ChatMessage);
       const overhead = estimateRequest([], tools) + Math.ceil(notes.join('\n').length / CHARS_PER_TOKEN);
@@ -560,7 +601,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
         }
         // Cut off while still thinking, or in the middle of a call written as text.
         if (reply.cut && !reply.calls.length) {
-          const parsed = parseToolCalls(reply.content, env.tools.map((t) => t.name));
+          const parsed = parseToolCalls(reply.content, toolNames());
           if (!reply.content.trim() || (parsed.attempted && !parsed.calls.length)) {
             failure = { code: 'BAD_TOOL_CALL', message: `The model used up its reply limit${reply.content.trim() ? ' in the middle of a tool call' : ' before it answered'}.`, detail: requestFacts(provider, { model: input.model, messages: sent, temperature: 0, numCtx: env.numCtx, numPredict: reserve, signal, ...(tools ? { tools } : {}) }) };
           }
@@ -600,6 +641,8 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     ].filter(Boolean);
     total.contextWindow = budget.tokens;
     total.contextNote = `Context ${budget.tokens} tokens = smallest of ${parts.join(', ')}.${trims.length ? ` To fit: ${trims.join(', ')}.` : ''}`;
+    const offered = env.toolset.offered();
+    total.contextNote += ` Tool definitions: ~${toolTokens(offered).toLocaleString('en-US')} tokens (${offered.length} tools).`;
     await taskStore.clear(requestId);
     send({ type: 'chat/done', requestId, stats: total, ...(outcome.answer?.trim() ? { answer: outcome.answer.trim() } : {}), ...(outcome.unconfirmed ? { unconfirmed: true } : {}) });
   }
@@ -611,7 +654,9 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
       send({ type: 'chat/tool', requestId, tool: { ...view, status, error, note } });
       return { ok: false, error };
     };
-    const tool = env.tools.find((t) => t.name === call.name);
+    // A tool that exists but wasn't defined yet still runs: the model may know it from the prompt.
+    const tool = env.tools.find((t) => t.name === call.name) ?? env.toolset.offered().find((t) => t.name === call.name);
+    env.toolset.load([call.name]);
     if (!tool) {
       const qa = env.tools === QA_TOOLS && TOOLS.some((t) => t.name === call.name);
       return fail({
@@ -695,6 +740,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
         },
         read: () => [...notes],
       },
+      loadTools: (names) => env.toolset.load(names),
       vision: env.vision,
       ...(env.look ? { look: (image: ToolImage, question?: string) => (env.look as Looker)(image, { question, url: tab?.url, title: tab?.title }) } : {}),
       async askUser(question, options) {

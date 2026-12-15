@@ -4,8 +4,7 @@ const MARK = { pending: '[ ]', in_progress: '[~]', done: '[x]' } as const;
 
 export default defineTool({
   name: 'update_plan',
-  description:
-    'Keep a short visible checklist for multi-step tasks (3+ steps). Send the whole list each time, with each step pending, in_progress or done.',
+  description: 'Show the user a checklist for a task of 3 or more steps; send the whole list each time.',
   schema: {
     type: 'object',
     properties: {

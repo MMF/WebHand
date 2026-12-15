@@ -3,9 +3,14 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'run_js',
-  description:
-    "Run JavaScript in the page and get the result (JSON). Only when no other tool can do it. The user must approve every run. `return` the value you need; await works.",
-  schema: { type: 'object', properties: { code: { type: 'string' } }, required: ['code'] },
+  description: 'Run JavaScript in the page and `return` a value, only when no other tool can do it.',
+  schema: {
+    type: 'object',
+    properties: {
+      code: { type: 'string' },
+    },
+    required: ['code'],
+  },
   requiresApproval({ code }) {
     const preview = code.length > 300 ? `${code.slice(0, 300)}…` : code;
     return { reason: 'run-js', level: 'sensitive', summary: `Run JavaScript in this page:\n${preview}` };

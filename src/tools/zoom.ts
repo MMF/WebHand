@@ -3,9 +3,7 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'zoom',
-  description:
-    'Full-resolution image of one region: an element by ref, or a box x/y/width/height in pixels of the latest screenshot. ' +
-    'Use it to read small text, icons or charts. Prefer it over a full screenshot: it costs far fewer image tokens.',
+  description: 'Read small text, icons or a chart in full resolution: one element, or a box in pixels of the latest screenshot.',
   schema: {
     type: 'object',
     properties: {
@@ -14,7 +12,7 @@ export default defineTool({
       y: { type: 'number' },
       width: { type: 'number', minimum: 4 },
       height: { type: 'number', minimum: 4 },
-      question: { type: 'string', description: 'What to look for (used when a separate vision model describes the image).' },
+      question: { type: 'string', description: 'What to look for.' },
     },
   },
   requiresApproval: false,

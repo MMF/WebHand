@@ -13,19 +13,16 @@ async function target(a: { ref?: number; x?: number; y?: number }, ctx: ToolCont
 
 export default defineTool({
   name: 'click',
-  description:
-    'Click an element by its ref from the page outline, e.g. {"ref": 12}. Always prefer refs. ' +
-    'x/y (pixels in the latest screenshot) only for things with no ref; the result says what was at that point. ' +
-    'Opens links, folders, menus and buttons. The result tells you what changed, including new tabs.',
+  description: 'Click an element by ref; x/y (pixels in the latest screenshot) only for things that have no ref.',
   schema: {
     type: 'object',
     properties: {
-      ref: { type: 'integer', description: 'Element ref, e.g. 12 for [12].' },
-      x: { type: 'number', description: 'Pixel x in the latest screenshot (only without ref).' },
-      y: { type: 'number', description: 'Pixel y in the latest screenshot (only without ref).' },
+      ref: { type: 'integer' },
+      x: { type: 'number' },
+      y: { type: 'number' },
       button: { type: 'string', enum: ['left', 'right', 'middle'] },
-      double: { type: 'boolean', description: 'Double-click.' },
-      reason: { type: 'string', description: 'Only when repeating a create/send action that was blocked: why a second one is needed.' },
+      double: { type: 'boolean' },
+      reason: { type: 'string', description: 'Only to repeat a blocked action: why again.' },
     },
   },
   async requiresApproval(a, ctx) {

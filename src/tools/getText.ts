@@ -3,13 +3,11 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'get_text',
-  description:
-    'Get the readable main text of the current page (article body, post, document), without menus and footers. ' +
-    'Use it to read or summarize content; use read_page to find buttons and links.',
+  description: 'Get the main text of the page (article, post, document) without menus and footers.',
   schema: {
     type: 'object',
     properties: {
-      max_chars: { type: 'integer', minimum: 500, maximum: 200000, description: 'Size limit. Default 20000.' },
+      max_chars: { type: 'integer', minimum: 500, maximum: 200000, description: 'Default 20000.' },
     },
   },
   requiresApproval: false,

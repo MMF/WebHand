@@ -138,6 +138,7 @@ test('settings: the model test shows each check and the speed', async ({ context
   await expect(box.getByTestId('model-test-status')).toContainText(/5 of 5 passed · 10\.0 tok\/s/);
   await expect(box.locator('[data-status=pass]')).toHaveCount(5);
   await expect(box.locator('[data-check=context]')).toContainText('32,768 tokens, llama runner');
+  await expect(box.locator('[data-check=tool-call]')).toContainText(/out of 17 tools \(~[\d,]+ tokens of definitions\)/);
 
   ollama.script([CUT, ...goodModel.slice(1)]);
   await page.getByRole('button', { name: 'Test model for agent use' }).click();

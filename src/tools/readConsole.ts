@@ -3,13 +3,12 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'read_console',
-  description:
-    "Read the page's console messages and uncaught errors (since WebHand attached to the tab), newest last. Filter by level and a text pattern (regex).",
+  description: "Read the page's console messages and uncaught errors, newest last.",
   schema: {
     type: 'object',
     properties: {
-      level: { type: 'string', enum: ['error', 'warning', 'info', 'log', 'all'], description: 'Minimum level (default all).' },
-      pattern: { type: 'string', description: 'Only messages matching this regex (case-insensitive).' },
+      level: { type: 'string', enum: ['error', 'warning', 'info', 'log', 'all'], description: 'Minimum level.' },
+      pattern: { type: 'string', description: 'Regex.' },
       limit: { type: 'integer', minimum: 1, maximum: 200 },
     },
   },

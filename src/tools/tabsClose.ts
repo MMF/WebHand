@@ -2,9 +2,14 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'tabs_close',
-  description:
-    "Close one tab you opened (or one your actions opened). Do this as soon as you are done reading it; save what you need with notes first. The user's own tab is never closed. To close all of them, use tabs_close_all_opened.",
-  schema: { type: 'object', properties: { tab_id: { type: 'integer' } }, required: ['tab_id'] },
+  description: 'Close one tab you opened, when you are done with it.',
+  schema: {
+    type: 'object',
+    properties: {
+      tab_id: { type: 'integer' },
+    },
+    required: ['tab_id'],
+  },
   async requiresApproval({ tab_id }, ctx) {
     const t = (await ctx.tabs.list()).find((x) => x.id === tab_id);
     if (t?.owner !== 'unknown') return null;

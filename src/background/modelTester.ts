@@ -6,7 +6,8 @@ import { isLocalUrl } from '../providers/presets';
 import { resolveThink } from '../providers/think';
 import { getModelTests, MODEL_TESTS_KEY, type ModelTestRun } from '../shared/modelTests';
 import { withDefaults, type Settings } from '../shared/settings';
-import { TOOLS, toolSpecs } from '../tools/registry';
+import { Toolset } from '../agent/toolset';
+import { OPT_IN_TOOLS, TOOLS, toolSpecs } from '../tools/registry';
 import { base64FromBytes } from './images';
 
 let current: AbortController | null = null;
@@ -74,7 +75,7 @@ export async function testModel(settings: Settings): Promise<void> {
       numCtx,
       think: resolveThink(info, settings.thinkLevel),
       vision: acceptsImages(model, info, settings),
-      agentTools: toolSpecs(TOOLS),
+      agentTools: toolSpecs(new Toolset(settings.allowRunJs ? TOOLS : TOOLS.filter((t) => !OPT_IN_TOOLS.has(t.name))).offered()),
       image: testImage,
       signal: ctrl.signal,
       onCheck: (id, status, detail) => {

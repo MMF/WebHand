@@ -206,6 +206,11 @@ tasks may fail, and the panel says so.
 Page outlines are capped at about 6K tokens. Long tables are cut to their first rows and the
 ones in view, and on big pages each off-screen section becomes one line.
 
+Tool definitions are part of every request, so only the common tools are sent at first (about
+1,800 tokens). Others join when the request, the page or the task calls for them, such as the
+tab tools once there is a second tab, or `handle_dialog` when a dialog is open. The model can
+also load one itself with `more_tools`. The `… ctx` hover shows what they take.
+
 ### Model test
 
 **Settings → Models → Test model for agent use** runs five checks: a tool call, a call with
@@ -364,6 +369,7 @@ opened in this task or an earlier one.
 | `update_plan` | Visible checklist for multi-step tasks | No |
 | `notes` | Scratchpad that stays visible even after old steps are trimmed from the context | No |
 | `record_gif` | Records actions as an animated GIF, with frames before and after each step | No |
+| `more_tools` | Loads rarely used tools by name, when nothing else brought them in | No |
 | `done` | Ends the task with a summary of the verified outcome, shown as a result card | No |
 
 Over the [MCP bridge](#mcp-bridge-drive-the-browser-from-claude-code), clients get the

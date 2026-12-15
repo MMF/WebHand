@@ -3,11 +3,13 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'form_input',
-  description:
-    'Set a form control by ref: choose a select option (by its text), check or uncheck a checkbox/radio/switch ("true"/"false"), or set a date/number/range value.',
+  description: 'Set a select, checkbox, radio, switch, date, number or range control by ref.',
   schema: {
     type: 'object',
-    properties: { ref: { type: 'integer' }, value: { type: 'string', description: 'Option text, "true"/"false", or the value.' } },
+    properties: {
+      ref: { type: 'integer' },
+      value: { type: 'string', description: 'Option text, "true"/"false", or the value.' },
+    },
     required: ['ref', 'value'],
   },
   async requiresApproval({ ref, value }, ctx) {

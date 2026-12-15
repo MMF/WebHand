@@ -21,11 +21,11 @@ export function toObjects(rows: string[][]): Record<string, string>[] {
 
 export default defineTool({
   name: 'extract_table',
-  description: 'Get a table or grid as CSV or JSON: the one at ref, or the biggest table on the page. JSON uses the header row as keys.',
+  description: 'Get all rows of a table or grid: the one at ref, or the biggest on the page.',
   schema: {
     type: 'object',
     properties: {
-      ref: { type: 'integer', description: 'The table, or any element inside it.' },
+      ref: { type: 'integer' },
       format: { type: 'string', enum: ['csv', 'json'], description: 'Default csv.' },
       max_rows: { type: 'integer', minimum: 1, maximum: 5000 },
     },

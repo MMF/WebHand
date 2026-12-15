@@ -3,17 +3,14 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'screenshot',
-  description:
-    'Take a screenshot of the current tab to see its visual layout, images, colors or charts. ' +
-    'Defaults to the visible area; full_page captures the whole page; ref captures one element; ' +
-    'marks draws numbered boxes that match element refs.',
+  description: 'See the visible area, the full page or one element as an image.',
   schema: {
     type: 'object',
     properties: {
-      full_page: { type: 'boolean', description: 'Capture the entire scrollable page.' },
-      ref: { type: 'integer', description: 'Capture only this element (from read_page).' },
-      marks: { type: 'boolean', description: 'Overlay element ref numbers on the image.' },
-      question: { type: 'string', description: 'What to look for (used when a separate vision model describes the image).' },
+      full_page: { type: 'boolean' },
+      ref: { type: 'integer' },
+      marks: { type: 'boolean', description: 'Number the elements with their refs.' },
+      question: { type: 'string', description: 'What to look for.' },
     },
   },
   requiresApproval: false,

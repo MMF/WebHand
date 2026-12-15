@@ -9,8 +9,7 @@ const PRESETS = {
 
 export default defineTool({
   name: 'resize_window',
-  description:
-    'Change the page viewport to test responsive layouts: preset "mobile" (390×844), "tablet" (820×1180) or "desktop" (back to normal), or a custom width/height. Lasts until the task ends.',
+  description: 'Change the page viewport until the task ends, to test responsive layouts.',
   schema: {
     type: 'object',
     properties: {

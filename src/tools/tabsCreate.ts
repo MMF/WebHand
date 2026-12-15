@@ -5,15 +5,13 @@ import { defineTool } from './types';
 
 export default defineTool({
   name: 'tabs_create',
-  description:
-    'Open a URL in a new tab in your tab group (e.g. to compare pages or keep the current one). switch=true (default) continues the work in the new tab. ' +
-    'The number of open tabs is limited: save what you need with notes and tabs_close each tab when you are done with it.',
+  description: 'Open a URL in a new tab and work there.',
   schema: {
     type: 'object',
     properties: {
-      url: { type: 'string', description: 'Absolute http(s) URL.' },
-      switch: { type: 'boolean', description: 'Work in the new tab now (default true).' },
-      over_limit: { type: 'boolean', description: 'Only after a result said the tab limit is reached, and only if you need them all open at once: asks the user to allow one more.' },
+      url: { type: 'string' },
+      switch: { type: 'boolean', description: 'false: stay in this tab.' },
+      over_limit: { type: 'boolean', description: 'Only after a result said the tab limit is reached.' },
     },
     required: ['url'],
   },
