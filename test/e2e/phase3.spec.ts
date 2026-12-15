@@ -359,8 +359,7 @@ test('no horizontal scrolling: long lines wrap in the expanded page context; sit
 
   await expect(panel.getByTestId('site-mode')).toHaveValue('ask');
   await panel.getByTestId('site-mode').selectOption('auto');
-  const stored = await worker.evaluate(() => chrome.storage.local.get('sitePermissions'));
-  expect(stored).toEqual({ sitePermissions: { [SITE]: 'auto' } });
+  await expect.poll(() => worker.evaluate(() => chrome.storage.local.get('sitePermissions'))).toEqual({ sitePermissions: { [SITE]: 'auto' } });
 });
 
 test('resume: a task cut off by a service-worker restart can be resumed from the panel', async ({ context, worker, extensionId }) => {

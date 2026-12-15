@@ -51,7 +51,7 @@ chrome.runtime.onMessage.addListener((msg: unknown, sender, sendResponse) => {
     void recordStep(sender.tab.id, (msg as { step: Omit<RecordedStep, 'at' | 'thumb'> }).step);
     return false;
   }
-  // "Run now" from the options page (extension pages only, never content scripts).
+  // "Run now" from the settings page (extension pages only, never content scripts).
   if (type === 'schedule/run' && sender.id === chrome.runtime.id && sender.url?.startsWith(chrome.runtime.getURL(''))) {
     void runSchedule(String((msg as { id?: unknown }).id));
     sendResponse(true);

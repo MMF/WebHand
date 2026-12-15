@@ -74,7 +74,7 @@ export function httpError(config: ProviderConfig, status: number, body: string):
   if (config.type !== 'ollama' && (status === 401 || status === 403)) {
     return {
       code: 'AUTH_FAILED',
-      message: `${providerName(config)} rejected the request. Check the API key in the options page.`,
+      message: `${providerName(config)} rejected the request. Check the API key in the settings page.`,
       detail,
       help: 'provider',
     };

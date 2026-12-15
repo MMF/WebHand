@@ -7,7 +7,12 @@ import { btn } from '../ui';
 export function RecordingsSection() {
   const [list, setList] = useState<Recording[]>([]);
   const refresh = () => void listRecordings().then(setList);
-  useEffect(refresh, []);
+  useEffect(() => {
+    refresh();
+    // IndexedDB has no change events: reload when the user comes back to this pane.
+    addEventListener('hashchange', refresh);
+    return () => removeEventListener('hashchange', refresh);
+  }, []);
   if (!list.length) return <p className="text-zinc-500">No recordings yet. Press ⏺ in the side panel, do the task yourself, then stop and save it as a shortcut.</p>;
   return (
     <ul className="space-y-3" data-testid="recording-list">

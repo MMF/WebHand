@@ -44,7 +44,7 @@ export type WorkerToPanel =
 
 /** One-shot request/response messages (chrome.runtime.sendMessage). */
 export interface RpcMap {
-  /** `provider` lets the options page test settings before saving them. */
+  /** `provider` lets the settings page test settings before saving them. */
   'models/list': { req: { provider?: ProviderConfig }; res: ModelInfo[] };
   'models/describe': { req: { provider?: ProviderConfig; model: string }; res: ModelInfo };
 }
@@ -76,7 +76,7 @@ export function isRpcRequest(msg: unknown): msg is RpcRequest {
   );
 }
 
-/** Open the options page, optionally scrolled to a help section. */
+/** Open the settings page, optionally scrolled to a help section. */
 export function openOptions(section?: HelpTopic): void {
   const url = chrome.runtime.getURL(`src/options/index.html${section ? `#${section}` : ''}`);
   void chrome.tabs.create({ url });

@@ -39,3 +39,24 @@ test('narrow windows get the menu as a row on top, without sideways scrolling of
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), id).toBeLessThanOrEqual(0);
   }
 });
+
+test('Your data: clearing shortcuts and scheduled tasks asks first, then deletes them', async ({ context, worker, extensionId }) => {
+  await worker.evaluate(() =>
+    chrome.storage.local.set({
+      shortcuts: [{ id: 's', name: 'mine', prompt: 'x', createdAt: 1 }],
+      schedules: [{ id: 't', name: 'Daily', prompt: 'x', url: '', repeat: 'daily', start: new Date().toISOString(), enabled: false }],
+    }),
+  );
+  const stored = () => worker.evaluate(async () => Object.values(await chrome.storage.local.get(['shortcuts', 'schedules'])).map((l) => (l as unknown[]).length));
+  const page = await context.newPage();
+  await page.goto(`chrome-extension://${extensionId}/src/options/index.html#data`);
+  page.once('dialog', (d) => void d.dismiss());
+  await page.getByRole('button', { name: 'Clear shortcuts' }).click();
+  expect(await stored()).toEqual([1, 1]);
+  page.on('dialog', (d) => void d.accept());
+  await page.getByRole('button', { name: 'Clear shortcuts' }).click();
+  await expect(page.getByText('All shortcuts deleted.')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear scheduled tasks' }).click();
+  await expect(page.getByText('All scheduled tasks deleted.')).toBeVisible();
+  expect(await stored()).toEqual([0, 0]);
+});

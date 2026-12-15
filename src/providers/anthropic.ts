@@ -32,7 +32,7 @@ export class AnthropicProvider implements Provider {
       apiKey: config.apiKey || null,
       baseURL: config.baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '') || undefined,
       // An extension's service worker counts as a browser. The key is the user's own, typed
-      // into the options page and stored only in this browser.
+      // into the settings page and stored only in this browser.
       dangerouslyAllowBrowser: true,
       maxRetries: 2,
     });
@@ -272,7 +272,7 @@ export function mapError(err: unknown, config: ProviderConfig): WebHandError {
     return e({ code: 'PROVIDER_UNREACHABLE', message: `Can't reach the Anthropic API at ${config.baseUrl}. Check your internet connection.`, detail: err.message, help: 'provider' });
   }
   if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
-    return e({ code: 'AUTH_FAILED', message: 'The Anthropic API rejected the API key. Check it in the options page.', detail: err.message, help: 'provider' });
+    return e({ code: 'AUTH_FAILED', message: 'The Anthropic API rejected the API key. Check it in the settings page.', detail: err.message, help: 'provider' });
   }
   if (err instanceof Anthropic.NotFoundError) return e({ code: 'MODEL_NOT_FOUND', message: 'Model not found on the Anthropic API. Pick another model.', detail: err.message });
   if (err instanceof Anthropic.RateLimitError) return e({ code: 'HTTP_ERROR', message: 'The Anthropic API is rate-limiting requests (HTTP 429). Wait a moment and try again.', detail: err.message });

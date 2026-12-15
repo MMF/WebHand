@@ -2,7 +2,7 @@
  * Runs against your real Ollama at localhost:11434. Skipped unless OLLAMA_E2E=1.
  *   OLLAMA_E2E=1 npm run test:e2e -- real-ollama
  * Model: OLLAMA_E2E_MODEL, else the first installed model with tool support.
- * Ollama must allow the extension origin (OLLAMA_ORIGINS, see the options page).
+ * Ollama must allow the extension origin (OLLAMA_ORIGINS, see the settings page).
  */
 import type { Page } from '@playwright/test';
 import { startFixtures } from './fixtures-server';

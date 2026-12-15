@@ -86,7 +86,7 @@ export async function runSchedule(id: string): Promise<void> {
     };
     const signal = AbortSignal.timeout(10 * 60_000);
     try {
-      if (!settings.defaultModel) throw new Error('No default model is set in WebHand options.');
+      if (!settings.defaultModel) throw new Error('No default model is set in WebHand settings.');
       await runTurn(input, signal, (msg) => (conv = applyWorkerEvent(conv, msg)));
     } catch (err) {
       conv = applyWorkerEvent(conv, { type: 'chat/error', requestId: reply.id, error: toLPError(err) });

@@ -6,7 +6,7 @@ test.beforeAll(async () => void (ollama = await startFakeOllama()));
 test.afterAll(async () => ollama.close());
 test.beforeEach(() => ollama.setStrictOrigins(false));
 
-test('options page: test connection lists models with capabilities', async ({ context, extensionId, worker }) => {
+test('settings page: test connection lists models with capabilities', async ({ context, extensionId, worker }) => {
   // Start from a provider that isn't the real local Ollama (which may be running).
   await worker.evaluate(() => chrome.storage.local.set({ settings: { provider: { type: 'ollama', baseUrl: 'http://127.0.0.1:9', apiKey: '' } } }));
   const page = await context.newPage();
@@ -67,7 +67,7 @@ test('side panel: Ollama 403 shows the CORS fix and links to setup help', async 
   await expect(options.getByText(`OLLAMA_ORIGINS "chrome-extension://${extensionId}"`).first()).toBeVisible();
 });
 
-test('options page: Test connection reports CORS instead of a false success', async ({ context, extensionId }) => {
+test('settings page: Test connection reports CORS instead of a false success', async ({ context, extensionId }) => {
   ollama.setStrictOrigins(true);
   const page = await context.newPage();
   await page.goto(`chrome-extension://${extensionId}/src/options/index.html`);

@@ -1,5 +1,5 @@
 /**
- * MCP bridge, extension side. When enabled in options, WebHand connects to its native
+ * MCP bridge, extension side. When enabled in settings, WebHand connects to its native
  * messaging host (mcp/host.mjs), which relays tool calls from the MCP server (mcp/server.mjs)
  * used by Claude Code or any other MCP client. Calls run WebHand's own tools in their own
  * agent session (tab group, glow, site permissions). Anything that needs approval asks with
@@ -41,7 +41,7 @@ async function sync(settings?: Settings): Promise<void> {
   }
   if (port) return;
   if (!(await chrome.permissions.contains({ permissions: ['nativeMessaging'] }))) {
-    await setStatus('needs permission: turn the bridge off and on again in options');
+    await setStatus('needs permission: turn the bridge off and on again in settings');
     return;
   }
   try {

@@ -8,7 +8,7 @@ import { lineDecoder, socketPath } from './lib.mjs';
 
 const SOCK = socketPath();
 const NOT_CONNECTED =
-  'WebHand is not connected. Open Chrome, turn on "MCP bridge" in WebHand options (and run "npm run mcp:install" once), then try again.';
+  'WebHand is not connected. Open Chrome, turn on "MCP bridge" in WebHand settings (and run "npm run mcp:install" once), then try again.';
 
 let conn = null;
 let nextId = 1;

@@ -198,7 +198,7 @@ export function Composer(props: Props) {
             aria-pressed={vision && shot}
             aria-label="Attach screenshot"
             disabled={!vision}
-            title={vision ? (shot ? 'Screenshot of the visible tab will be attached' : 'Attach a screenshot of the visible tab') : 'This model can’t see images. Pick a vision model in options to have screenshots described to it.'}
+            title={vision ? (shot ? 'Screenshot of the visible tab will be attached' : 'Attach a screenshot of the visible tab') : 'This model can’t see images. Pick a vision model in settings to have screenshots described to it.'}
             onClick={() => {
               manual.current = true;
               setShot((v) => !v);

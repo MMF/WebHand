@@ -185,7 +185,7 @@ async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSi
     provider,
     vision,
     look,
-    // run_js only exists when turned on in options (and then asks every time).
+    // run_js only exists when turned on in settings (and then asks every time).
     tools: input.mode === 'ask' ? QA_TOOLS : settings.allowRunJs ? TOOLS : TOOLS.filter((t) => !OPT_IN_TOOLS.has(t.name)),
     // Known capabilities without "tools" → JSON fallback. Unknown → try native, fall back if refused.
     fallback: Boolean(info.capabilities && !info.capabilities.includes('tools')),
@@ -213,7 +213,7 @@ export async function runTurn(input: TurnInput, signal: AbortSignal, send: Send)
   if (!input.model) {
     throw new WebHandError({
       code: 'NO_MODEL_SELECTED',
-      message: 'Pick a model first (top of the panel), or set a default in the options page.',
+      message: 'Pick a model first (top of the panel), or set a default in the settings page.',
       help: 'provider',
     });
   }
@@ -487,7 +487,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     send({
       type: 'chat/error',
       requestId,
-      error: { code: 'UNKNOWN', message: `Stopped after ${settings.maxSteps} steps (the max-steps limit in options).` },
+      error: { code: 'UNKNOWN', message: `Stopped after ${settings.maxSteps} steps (the max-steps limit in settings).` },
     });
     await taskStore.clear(requestId);
   } catch (err) {
@@ -532,7 +532,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
         message: qa
           ? `"${call.name}" is not available: the user chose Page Q&A mode (answer questions, take no actions). Answer from the page, or tell the user to switch to Act mode.`
           : OPT_IN_TOOLS.has(call.name)
-            ? `${call.name} is turned off in WebHand options. Do it with the other tools, or tell the user it needs ${call.name}.`
+            ? `${call.name} is turned off in WebHand settings. Do it with the other tools, or tell the user it needs ${call.name}.`
             : `Unknown tool "${call.name}". Available: ${env.tools.map((t) => t.name).join(', ')}.`,
       });
     }

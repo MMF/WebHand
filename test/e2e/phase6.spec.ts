@@ -48,7 +48,7 @@ test('Page Q&A mode: no action tools are offered, and an action call is refused'
   await expect(panel.getByTestId('message-badges').first()).toContainText('Page Q&A');
 });
 
-test('shortcuts: create in options, "/" autocomplete in the panel, expanded prompt is sent', async ({ context, worker, extensionId }) => {
+test('shortcuts: create in settings, "/" autocomplete in the panel, expanded prompt is sent', async ({ context, worker, extensionId }) => {
   await useProvider(worker, ollama.url, 'fake-agent:8b');
   const options = await context.newPage();
   await options.goto(`chrome-extension://${extensionId}/src/options/index.html#shortcuts`);

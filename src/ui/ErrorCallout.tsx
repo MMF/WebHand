@@ -18,7 +18,7 @@ export function ErrorCallout({
   onHelp,
 }: {
   error: LPError;
-  /** On the options page, jump to the section instead of opening a new tab. */
+  /** On the settings page, jump to the section instead of opening a new tab. */
   inOptions?: boolean;
   onHelp?: (topic: NonNullable<LPError['help']>) => void;
 }) {

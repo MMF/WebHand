@@ -1,6 +1,6 @@
 import type { ProviderType } from '../shared/settings';
 
-/** One entry in the options page's provider list. */
+/** One entry in the settings page's provider list. */
 export interface ProviderPreset {
   id: string;
   label: string;

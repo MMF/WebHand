@@ -45,7 +45,7 @@ import wait from './wait';
 export const READ_TOOLS: readonly Tool[] = [readPage, getText, find, screenshot, zoom, look, extractData, extractTable, readPdf, searchHistory, bookmarks, readConsole, readNetwork];
 /** Tools that act on the page. */
 export const ACTION_TOOLS: readonly Tool[] = [click, typeText, keyPress, formInput, scroll, hover, drag, uploadFile, handleDialog, navigate, reload, wait, selectText, clipboardWrite, download, resizeWindow, runJs];
-/** Tools that exist only when the user turned them on in options. */
+/** Tools that exist only when the user turned them on in settings. */
 export const OPT_IN_TOOLS: ReadonlySet<string> = new Set(['run_js']);
 /** Moving between the agent's own tabs. */
 export const TAB_TOOLS: readonly Tool[] = [tabsList, switchTab, tabsCreate, tabsClose, tabsCloseAllOpened];

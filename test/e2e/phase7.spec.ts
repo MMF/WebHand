@@ -85,7 +85,7 @@ test('extract_table → CSV/JSON (table and ARIA grid), then download asks first
   expect(readFileSync(file, 'utf8')).toBe(csv);
 });
 
-test('run_js: hidden by default; when allowed in options, every run shows the code and needs approval', async ({ context, worker, extensionId }) => {
+test('run_js: hidden by default; when allowed in settings, every run shows the code and needs approval', async ({ context, worker, extensionId }) => {
   await useProvider(worker, ollama.url, 'fake-agent:8b');
   await auto(worker);
   const { panel } = await openPanelFor(context, worker, extensionId, `${fixtures.url}/devtools.html`);
@@ -93,9 +93,9 @@ test('run_js: hidden by default; when allowed in options, every run shows the co
   await start(panel, 'title?');
   await idle(panel);
   expect(ollama.requests[0]!.tools!.map((t) => t.function.name)).not.toContain('run_js');
-  expect(toolMsg(1)).toContain('run_js is turned off in WebHand options');
+  expect(toolMsg(1)).toContain('run_js is turned off in WebHand settings');
 
-  // Turn it on in options.
+  // Turn it on in settings.
   const options = await context.newPage();
   await options.goto(`chrome-extension://${extensionId}/src/options/index.html#developer`);
   await options.getByLabel('Allow the run_js tool').check();

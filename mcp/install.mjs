@@ -94,6 +94,6 @@ console.log(`Installed the WebHand native host for ${opt('dir') ? dir : browser}
   ${launcher}
 
 Next:
-  1. WebHand options → Developer → turn on "MCP bridge".
+  1. WebHand settings → Advanced features → turn on "MCP bridge".
   2. Add the MCP server to your client, e.g. Claude Code:
        claude mcp add webhand -- "${process.execPath}" "${path.join(here, 'server.mjs')}"`);

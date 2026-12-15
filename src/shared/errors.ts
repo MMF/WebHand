@@ -15,7 +15,7 @@ export type LPErrorCode =
   | 'ABORTED'
   | 'UNKNOWN';
 
-/** Section of the options page that explains how to fix the error. */
+/** Section of the settings page that explains how to fix the error. */
 export type HelpTopic = 'setup-cors' | 'setup-ollama' | 'provider';
 
 export interface LPError {

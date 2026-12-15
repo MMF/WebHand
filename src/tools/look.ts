@@ -19,7 +19,7 @@ export default defineTool({
     if (!ctx.vision && !ctx.look) {
       return {
         ok: false,
-        error: { code: 'UNKNOWN', message: 'No vision available: this model cannot see images and no vision model is set in options. Use read_page, get_text or find instead.' },
+        error: { code: 'UNKNOWN', message: 'No vision available: this model cannot see images and no vision model is set in settings. Use read_page, get_text or find instead.' },
       };
     }
     const shot = await ctx.page.screenshot(ref !== undefined ? { ref } : {});

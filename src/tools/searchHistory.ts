@@ -15,7 +15,7 @@ export default defineTool({
   },
   requiresApproval: false,
   async execute({ query, days, max_results }) {
-    if (!(await chrome.permissions.contains({ permissions: ['history'] }))) return { ok: false, error: { code: 'UNKNOWN', message: 'History search is turned off. The user can turn on "History and bookmarks" in WebHand options.' } };
+    if (!(await chrome.permissions.contains({ permissions: ['history'] }))) return { ok: false, error: { code: 'UNKNOWN', message: 'History search is turned off. The user can turn on "History and bookmarks" in WebHand settings.' } };
     const items = await chrome.history.search({ text: query, startTime: Date.now() - (days ?? 30) * 86_400_000, maxResults: max_results ?? 15 });
     if (!items.length) return { ok: true, content: `No history entries match "${query}".`, summary: 'No matches in history.' };
     const lines = items.map((h) => `- "${h.title || '(untitled)'}" ${h.url ?? ''} · last visit ${h.lastVisitTime ? new Date(h.lastVisitTime).toLocaleString() : '?'}`);

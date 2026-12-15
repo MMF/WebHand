@@ -39,7 +39,7 @@ function Editor({ initial, onDone }: { initial: Schedule | null; onDone: () => v
       </div>
       <label className="block">
         <span className="mb-1 block text-xs text-zinc-500">Prompt or /shortcut</span>
-        <textarea aria-label="Schedule prompt" className={`${input} min-h-16`} value={s.prompt} onChange={(e) => set({ prompt: e.target.value })} />
+        <textarea aria-label="Schedule prompt" className={`${input} min-h-32`} value={s.prompt} onChange={(e) => set({ prompt: e.target.value })} />
       </label>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <label className="block">
