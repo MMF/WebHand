@@ -128,6 +128,8 @@ export interface ToolContext {
   askUser(question: string, options?: string[]): Promise<string | null>;
   /** The agent's tabs (its own group): the starting tab plus tabs its actions opened. */
   tabs: AgentTabs;
+  /** Dual-model mode: describe an image with the vision model (main model can't see). */
+  look?: (image: ToolImage, question?: string) => Promise<string>;
   /** The model can see images (screenshots go to it, not just to the UI). */
   vision: boolean;
 }

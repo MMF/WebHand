@@ -4,13 +4,16 @@ import { UNTRUSTED_TAG } from '../shared/untrusted';
 export interface PromptOptions {
   tools: readonly Tool[];
   vision: boolean;
+  /** Dual-model mode: screenshots are described in text by a separate vision model. */
+  describedImages?: boolean;
   /** Action tools are available (site not blocked, model can call tools). */
   canAct: boolean;
 }
 
 const firstSentence = (s: string) => /^.*?[.!?](\s|$)/.exec(s)?.[0].trim() ?? s;
 
-export function buildSystemPrompt({ tools, vision, canAct }: PromptOptions): string {
+export function buildSystemPrompt({ tools, vision: seesImages, describedImages = false, canAct }: PromptOptions): string {
+  const vision = seesImages || describedImages;
   const toolLines = tools.map((t) => `- ${t.name}: ${firstSentence(t.description)}`).join('\n');
   return `You are LocalPilot, a browser assistant that runs entirely on the user's own computer with a local model. You live in Chrome's side panel and help the user with the web page in their current tab.
 
@@ -19,7 +22,7 @@ Each user message comes with the current tab's URL, title and an outline of the 
   [12] button "Sign in"
   [13] textbox "Email" value=""
   [14] link "Pricing" → /pricing
-Bracketed numbers are element refs. Indentation shows nesting. Rows of tables and file lists are summarized as row "cell | cell | cell". "(offscreen)" marks elements outside the visible area. Lines without a ref are visible text.${vision ? '\nA screenshot of the visible area may also be attached.' : ''}
+Bracketed numbers are element refs. Indentation shows nesting. Rows of tables and file lists are summarized as row "cell | cell | cell". "(offscreen)" marks elements outside the visible area. Lines without a ref are visible text.${seesImages ? '\nA screenshot of the visible area may also be attached.' : ''}${describedImages ? '\nYou cannot see images yourself: screenshot and zoom return a text description from a separate vision model, with (x, y) pixel positions in the image. Pass "question" to say what to look for.' : ''}
 
 ## Tools
 ${toolLines || '(none)'}

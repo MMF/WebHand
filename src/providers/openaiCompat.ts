@@ -48,7 +48,7 @@ export class OpenAICompatProvider implements Provider {
         stream: true,
         stream_options: { include_usage: true },
         temperature: req.temperature,
-        messages: req.messages.map(toOpenAIMessage),
+        messages: toOpenAIMessages(req.messages),
         // `think` isn't sent: OpenAI-compatible servers have no common equivalent.
         ...(req.tools?.length
           ? { tools: req.tools.map((t) => ({ type: 'function', function: t })) }
@@ -123,6 +123,29 @@ function finishCall(c: { id: string; name: string; args: string }, index: number
     /* malformed: the loop reports missing args back to the model */
   }
   return { id: c.id || `call_${index + 1}`, name: c.name, arguments: isRecord(parsed) ? parsed : {} };
+}
+
+/**
+ * OpenAI-style APIs take images only in user messages: a tool result's image (screenshot,
+ * zoom) follows it as a user message. All tool results of one step must stay together, so
+ * the images go after the last of them.
+ */
+export function toOpenAIMessages(messages: ChatMessage[]): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  let pending: ChatMessage[] = [];
+  const flush = () => {
+    for (const t of pending) {
+      out.push(toOpenAIMessage({ role: 'user', content: `Image from the ${t.toolName ?? 'tool'} result above.`, images: t.images }));
+    }
+    pending = [];
+  };
+  for (const m of messages) {
+    if (m.role !== 'tool') flush();
+    out.push(toOpenAIMessage(m));
+    if (m.role === 'tool' && m.images?.length) pending.push(m);
+  }
+  flush();
+  return out;
 }
 
 function toOpenAIMessage(m: ChatMessage): Record<string, unknown> {

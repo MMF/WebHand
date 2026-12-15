@@ -1,6 +1,7 @@
 import { THINK_LEVELS, thinkLabel, type ThinkValue } from '../../providers/think';
 import type { ModelInfo } from '../../providers/types';
 import type { Settings } from '../../shared/settings';
+import { detectedVision } from '../../agent/vision';
 import { Field, input } from '../ui';
 
 interface Props {
@@ -46,16 +47,44 @@ function NumberField({ label, hint, value, min, max, step, onChange }: { label: 
   );
 }
 
+/** "Accepts images": Auto (what the server reports) / Yes / No, per model. */
+function ImagesOverride({ model, draft, models, onChange }: { model: string; draft: Settings; models: ModelInfo[]; onChange: (patch: Partial<Settings>) => void }) {
+  if (!model) return null;
+  const detected = detectedVision(models.find((m) => m.id === model));
+  const value = draft.visionOverrides[model] ?? 'auto';
+  return (
+    <label className="mt-1 flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+      <span>Accepts images:</span>
+      <select
+        className="rounded border border-zinc-300 bg-transparent px-1 py-0.5 dark:border-zinc-700"
+        aria-label={`Accepts images: ${model}`}
+        value={value}
+        onChange={(e) => onChange({ visionOverrides: { ...draft.visionOverrides, [model]: e.target.value as 'auto' | 'yes' | 'no' } })}
+      >
+        <option value="auto">Auto ({detected === undefined ? 'not reported: treated as no' : detected ? 'detected: yes' : 'detected: no'})</option>
+        <option value="yes">Yes</option>
+        <option value="no">No</option>
+      </select>
+    </label>
+  );
+}
+
 export function ModelSection({ draft, models, onChange }: Props) {
-  const visionModels = models.filter((m) => !m.capabilities || m.capabilities.includes('vision'));
+  const visionModels = models.filter((m) => !m.capabilities || m.capabilities.includes('vision') || draft.visionOverrides[m.id] === 'yes');
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <Field label="Default model" hint="Drives chat and the agent. Pick one with tool support.">
-        <ModelSelect value={draft.defaultModel} models={models} onChange={(defaultModel) => onChange({ defaultModel })} />
-      </Field>
-      <Field label="Vision model" hint="Optional. Used for screenshots in dual-model mode (phase 5).">
-        <ModelSelect value={draft.visionModel} models={visionModels} allowNone="None" onChange={(visionModel) => onChange({ visionModel })} />
-      </Field>
+      <div>
+        <Field label="Default model" hint="Drives chat and the agent. Pick one with tool support.">
+          <ModelSelect value={draft.defaultModel} models={models} onChange={(defaultModel) => onChange({ defaultModel })} />
+        </Field>
+        <ImagesOverride model={draft.defaultModel} draft={draft} models={models} onChange={onChange} />
+      </div>
+      <div>
+        <Field label="Vision model" hint="Optional. When the chat model can't see images, this one describes screenshots for it (dual-model mode).">
+          <ModelSelect value={draft.visionModel} models={visionModels} allowNone="None" onChange={(visionModel) => onChange({ visionModel })} />
+        </Field>
+        <ImagesOverride model={draft.visionModel} draft={draft} models={models} onChange={onChange} />
+      </div>
       <NumberField label="Temperature" hint="Lower is more deterministic. 0.1–0.3 suits agents." value={draft.temperature} min={0} max={2} step={0.1} onChange={(temperature) => onChange({ temperature })} />
       <NumberField label="Context window (num_ctx)" hint="Tokens. Larger uses more memory." value={draft.numCtx} min={2048} max={262144} step={1024} onChange={(numCtx) => onChange({ numCtx })} />
       <Field label="Default thinking level" hint="For new chats; snapped to what each model supports. Change per chat in the panel.">

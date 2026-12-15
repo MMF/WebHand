@@ -53,6 +53,8 @@ export interface PageContextView {
   snapshot?: string;
   /** Thumbnail data URL when a screenshot was attached. */
   screenshot?: string;
+  /** Dual-model mode: the vision model that described the screenshot, and its description. */
+  described?: { model: string; text: string };
   /** Why context couldn't be read (restricted page etc.). */
   error?: LPError;
 }

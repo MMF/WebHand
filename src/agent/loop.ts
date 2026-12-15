@@ -3,6 +3,7 @@ import type { ThinkValue } from '../providers/think';
 import type { ChatMessage, ChatStats, ModelInfo, Provider, ToolCall } from '../providers/types';
 import { AgentTabSet } from './agentTabs';
 import { CreationGuard } from './creationGuard';
+import { acceptsImages, createLooker, type Looker } from './vision';
 import { CURSOR_MS } from '../shared/settings';
 import { waitForApproval } from '../background/approvals';
 import { activeTab, isRestrictedUrl } from '../background/page';
@@ -115,6 +116,8 @@ interface Env {
   settings: Settings;
   provider: Provider;
   vision: boolean;
+  /** Dual-model mode: the vision model describes images for a main model that can't see. */
+  look: Looker | null;
   /** Native tool calling, or JSON-in-text fallback. */
   fallback: boolean;
   /** The agent's tabs (null when there is no web tab to work with). */
@@ -134,10 +137,20 @@ async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSi
   };
   // Context budget for the action outline: generous, but never more than ~35% of the window.
   const outlineChars = pageCharsFor(effectiveContext(limits).tokens, settings.pageContextChars);
+  const vision = acceptsImages(input.model, info, settings);
+  let look: Looker | null = null;
+  if (!vision && settings.visionModel && settings.visionModel !== input.model) {
+    const vInfo = await modelInfo(provider, settings.visionModel);
+    // Unknown capabilities (OpenAI-compatible) count as "can see": the user picked it as the vision model.
+    if (settings.visionOverrides[settings.visionModel] !== 'no' && (vInfo.capabilities?.includes('vision') ?? true)) {
+      look = createLooker(provider, settings.visionModel, Math.min(settings.numCtx, 16384), signal);
+    }
+  }
   return {
     settings,
     provider,
-    vision: info.capabilities?.includes('vision') ?? false,
+    vision,
+    look,
     // Known capabilities without "tools" → JSON fallback. Unknown → try native, fall back if refused.
     fallback: Boolean(info.capabilities && !info.capabilities.includes('tools')),
     tabs:
@@ -154,7 +167,7 @@ async function createEnv(input: TurnInput, tabId: number | null, signal: AbortSi
 }
 
 function systemPrompt(env: Env): string {
-  const base = buildSystemPrompt({ tools: TOOLS, vision: env.vision, canAct: env.tabs !== null });
+  const base = buildSystemPrompt({ tools: TOOLS, vision: env.vision, describedImages: env.look !== null, canAct: env.tabs !== null });
   return env.fallback ? `${base}\n\n${fallbackInstructions(TOOLS.map((t) => ({ name: t.name, description: t.description, schema: t.schema })))}` : base;
 }
 
@@ -170,8 +183,17 @@ export async function runTurn(input: TurnInput, signal: AbortSignal, send: Send)
   const tab = await resolveTab(input);
   const env = await createEnv(input, tab?.id ?? null, signal);
   const budget = effectiveContext(env.limits);
-  const ctxInfo = await gatherContext(env.tabs?.drv().page ?? null, tab, env.settings, input.screenshot && env.vision, pageCharsFor(budget.tokens, env.settings.pageContextChars));
+  const ctxInfo = await gatherContext(env.tabs?.drv().page ?? null, tab, env.settings, input.screenshot && (env.vision || env.look !== null), pageCharsFor(budget.tokens, env.settings.pageContextChars));
   if (tab) send({ type: 'chat/context', requestId, context: ctxInfo.view });
+  // Dual-model: the vision model describes the attached screenshot; the main model gets text.
+  let described: string | undefined;
+  if (ctxInfo.image && !env.vision && env.look) {
+    described = await env.look(ctxInfo.image, { question: input.userText, url: tab?.url, title: tab?.title }).catch((err: unknown) => {
+      if (signal.aborted) throw err;
+      return `(the vision model failed: ${toLPError(err).message})`;
+    });
+    send({ type: 'chat/context', requestId, context: { ...ctxInfo.view, described: { model: env.settings.visionModel, text: described } } });
+  }
 
   const state: TaskState = {
     requestId,
@@ -181,8 +203,13 @@ export async function runTurn(input: TurnInput, signal: AbortSignal, send: Send)
       ...input.history,
       {
         role: 'user',
-        content: composeUserMessage(input.userText, { snapshot: ctxInfo.snapshot, url: tab?.url, title: tab?.title, error: ctxInfo.error?.message }, Boolean(ctxInfo.image)),
-        ...(ctxInfo.image ? { images: [ctxInfo.image.data] } : {}),
+        content: composeUserMessage(
+          input.userText,
+          { snapshot: ctxInfo.snapshot, url: tab?.url, title: tab?.title, error: ctxInfo.error?.message },
+          Boolean(ctxInfo.image) && env.vision,
+          described,
+        ),
+        ...(ctxInfo.image && env.vision ? { images: [ctxInfo.image.data] } : {}),
       },
     ],
     step: 0,
@@ -432,6 +459,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
       act,
       tabs,
       vision: env.vision,
+      ...(env.look ? { look: (image: ToolImage, question?: string) => (env.look as Looker)(image, { question, url: tab?.url, title: tab?.title }) } : {}),
       async askUser(question, options) {
         const q = { id: viewId, question, ...(options?.length ? { options } : {}) };
         send({ type: 'chat/tool', requestId, tool: { ...view, status: 'awaiting-user', question: q } });

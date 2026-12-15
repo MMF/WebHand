@@ -8,6 +8,7 @@
  *   args may contain `{ $ref: 'button "Security"' }`, resolved to the ref of the first
  *   matching line in the newest page outline the model was sent.
  * - Models named "*notools*" have no native tool support (JSON fallback mode).
+ * - Models named "*blind*" call tools but can't see images; "*vision*" see but have no tools.
  */
 import { createServer, type Server } from 'node:http';
 
@@ -107,6 +108,8 @@ export async function startFakeOllama(port = 0): Promise<FakeOllama> {
       const { model } = JSON.parse(body) as { model: string };
       if (!model.startsWith('fake-')) return json(404, { error: `model '${model}' not found` });
       if (model.includes('notools')) return json(200, { capabilities: ['completion'], model_info: { 'fake.context_length': 32768 } });
+      // "*blind*": tools but no vision (dual-model tests).
+      if (model.includes('blind')) return json(200, { capabilities: ['completion', 'tools'], model_info: { 'fake.context_length': 32768 } });
       json(
         200,
         model.includes('vision')

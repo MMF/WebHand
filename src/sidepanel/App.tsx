@@ -9,6 +9,7 @@ import { useTargetTab } from './hooks/useTargetTab';
 import { useSiteMode } from './hooks/useSiteMode';
 import { useThinkPerModel } from './hooks/useThinkPerModel';
 import { resolveThink, thinkOptions } from '../providers/think';
+import { acceptsImages } from '../agent/vision';
 
 export function App() {
   const { settings, models, info, error, loading, refresh, selectModel } = useModels();
@@ -20,7 +21,8 @@ export function App() {
   const [modelThink, setThink] = useThinkPerModel(model);
   // Last choice for this model, else the settings default, snapped to what the model supports.
   const think = info && settings ? resolveThink(info, modelThink ?? settings.thinkLevel) : undefined;
-  const vision = info?.capabilities?.includes('vision') ?? false;
+  // The model sees images itself, or a separate vision model describes them (dual-model mode).
+  const vision = settings ? acceptsImages(model, info ?? undefined, settings) || Boolean(settings.visionModel && settings.visionModel !== model) : false;
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 

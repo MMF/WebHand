@@ -130,3 +130,15 @@ test('real model: "create a new word file named "My Big Test"" → one file, new
   expect(cards).toContain('switch_tab:done');
   await expect(panel.getByTestId('result-card')).toContainText(/My Big Test/); // finished with done
 });
+
+test('phase 5: OpenAI-compatible server (Ollama /v1) + "Accepts images: Yes" override: the screenshot tool\'s image reaches the model', async ({ context, worker, extensionId }) => {
+  await worker.evaluate(
+    ({ base, model }) =>
+      chrome.storage.local.set({ settings: { provider: { type: 'openai', baseUrl: `${base}/v1`, apiKey: '' }, defaultModel: model, visionOverrides: { [model]: 'yes' } } }),
+    { base: BASE, model },
+  );
+  const { panel } = await openPanelFor(context, worker, extensionId, `${fixtures.url}/canvas.html`);
+  const a = await ask(panel, 'Use the screenshot tool, then tell me the text drawn in the picture. Reply with just that text.', { screenshot: false });
+  await expect(panel.locator('[data-testid=tool-card][data-tool="screenshot"]').first()).toBeVisible();
+  expect(a).toMatch(/ZEBRA\s*47/i);
+});

@@ -14,8 +14,13 @@ export interface Settings {
   provider: ProviderConfig;
   /** Model that drives chat and (from phase 3) the agent loop. */
   defaultModel: string;
-  /** Model used by the `look` tool in dual-model mode (phase 5). Empty = off. */
+  /**
+   * Dual-model mode: when the chat model can't see images, screenshots are described by this
+   * model and the text goes to the chat model. Empty = off.
+   */
   visionModel: string;
+  /** Per-model "accepts images" override (OpenAI-compatible servers don't report it). */
+  visionOverrides: Record<string, 'auto' | 'yes' | 'no'>;
   temperature: number;
   /** Context window passed to Ollama as options.num_ctx. */
   numCtx: number;
@@ -47,6 +52,7 @@ export const DEFAULT_SETTINGS: Settings = {
   provider: { type: 'ollama', baseUrl: DEFAULT_BASE_URLS.ollama, apiKey: '' },
   defaultModel: '',
   visionModel: '',
+  visionOverrides: {},
   temperature: 0.2,
   numCtx: 16384,
   maxSteps: 30,

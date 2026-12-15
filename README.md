@@ -69,6 +69,16 @@ LM Studio `http://localhost:1234/v1`, llama.cpp `http://localhost:8080/v1` (star
 - **Screenshot toggle** (camera button). Sends the visible tab in `images` to vision models.
   It switches on by itself for questions about how the page looks ("layout", "colors",
   "how does it look"); click it to override.
+- **Vision.** Whether a model sees images comes from Ollama's capabilities. Each model has an
+  **Accepts images: Auto / Yes / No** override in options; use Yes for OpenAI-compatible
+  servers, which don't report capabilities. Images from `screenshot` and `zoom` are sent to
+  OpenAI-style APIs as a user message right after the tool result, because those APIs don't
+  take images in tool messages.
+- **Dual-model mode.** Pick a **Vision model** in options. When the chat model can't see,
+  the 📷 screenshot and the `screenshot` / `zoom` tools go to the vision model. It describes
+  the image (positions as pixel coordinates, answering the agent's `question` first), and
+  the chat model gets that text inside the untrusted-content tags. The 📄 chip shows
+  "👁 model" and the description.
 - **Thinking level**, remembered per model. Options come from the model's `/api/show`
   `thinking.values` (e.g. Off / Low / … / Max for qwen4); the default comes from the options
   page (Low). High and above show a hint on action tasks, because they make every step slow.
@@ -206,7 +216,7 @@ that the image truly reaches the model (it must read text drawn only on a canvas
 tool calling, and the phase 3 benchmark: "open the Security folder" on the SharePoint-like
 fixture (virtualized list, SPA navigation).
 
-## Known limitations (phase 4)
+## Known limitations (phase 5)
 
 - While the debugger is attached (during a task), Chrome shows its "is debugging this
   browser" bar. If you close that bar or open DevTools on the tab, the agent falls back to
@@ -219,7 +229,7 @@ fixture (virtualized list, SPA navigation).
   or a drop zone.
 - Approval coverage ("this approval also covers its confirmation dialog") is for the very next
   action only, on the same site, and only for targets inside a dialog.
-- Vision is detected from Ollama's capabilities; OpenAI-compatible servers are treated as
-  text-only until the phase 5 override.
+- In dual-model mode the vision model's description is only as good as that model. Small
+  vision models misread dense UIs, so the agent still prefers refs from the outline.
 - The conversation lives in session storage and is cleared when the browser closes;
   searchable history comes in phase 6.
