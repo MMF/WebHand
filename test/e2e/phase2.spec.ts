@@ -33,6 +33,8 @@ test('extension ID is pinned by the manifest key and shown in setup help', async
   await page.goto(`chrome-extension://${extensionId}/src/options/index.html#setup-cors`);
   await expect(page.getByTestId('extension-id')).toHaveText(extKey.id);
   await expect(page.getByText(`launchctl setenv OLLAMA_ORIGINS "chrome-extension://${extKey.id}"`)).toBeVisible();
+  await page.getByRole('button', { name: 'macOS', exact: true }).click();
+  await expect(page.getByTestId('setup-script').getByRole('link')).toHaveAttribute('href', 'https://github.com/MMF/WebHand/blob/main/scripts/setup-ollama-macos.sh');
 });
 
 test('every message carries URL, title and the page outline; system prompt lists tools', async ({ context, worker, extensionId }) => {

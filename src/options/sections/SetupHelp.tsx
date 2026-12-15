@@ -1,5 +1,10 @@
 import { useState } from 'react';
+import { id as pinnedId } from '../../../extension-key.json';
 import { EXTENSION_ID, EXTENSION_ORIGIN } from '../../shared/extensionId';
+
+const REPO = 'https://github.com/MMF/WebHand';
+const RAW = 'https://raw.githubusercontent.com/MMF/WebHand/main';
+const SCRIPT = 'scripts/setup-ollama-macos.sh';
 
 function Cmd({ children }: { children: string }) {
   const [copied, setCopied] = useState(false);
@@ -95,10 +100,17 @@ export function SetupHelp({ highlight }: { highlight: string }) {
                 Running <code className="font-mono">ollama serve</code> in a terminal instead:
               </p>
               <Cmd>{`OLLAMA_ORIGINS="${origin}" ollama serve`}</Cmd>
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-zinc-500" data-testid="setup-script">
                 <code className="font-mono">launchctl setenv</code> does not survive a reboot. To make it permanent,
-                add the export to your shell profile and start Ollama from there, or re-run it after login.
+                run{' '}
+                <a href={`${REPO}/blob/main/${SCRIPT}`} target="_blank" rel="noreferrer" className="font-medium text-indigo-600 hover:underline dark:text-indigo-400">
+                  setup-ollama-macos.sh
+                </a>
+                . It sets this for WebHand at every login, then opens Ollama. Add{' '}
+                <code className="font-mono">--uninstall</code> to undo it.
               </p>
+              <Cmd>{`curl -fsSLO ${RAW}/${SCRIPT}\nbash setup-ollama-macos.sh${EXTENSION_ID === pinnedId ? '' : ` --id ${EXTENSION_ID}`}`}</Cmd>
+              <p className="text-xs text-zinc-500">Then remove Ollama from System Settings → General → Login Items, so it doesn’t start before the setting.</p>
             </>
           )}
           {os === 'Windows' && (

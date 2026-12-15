@@ -131,6 +131,17 @@ links you to the fix.
 To allow only WebHand instead of every extension, use
 `OLLAMA_ORIGINS="chrome-extension://caagdkfkiinfockkpbipchehohbgaclp"`.
 
+On macOS the setting is forgotten at every reboot. To make it permanent, run
+[`scripts/setup-ollama-macos.sh`](scripts/setup-ollama-macos.sh):
+
+```bash
+bash scripts/setup-ollama-macos.sh               # --uninstall to undo
+```
+
+It installs a LaunchAgent in your account that allows WebHand and then opens Ollama at each
+login. Afterwards, remove Ollama from **System Settings → General → Login Items**, or it may
+start before the setting is in place.
+
 ### Recommended models
 
 | Role | Models |
