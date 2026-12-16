@@ -115,16 +115,17 @@ export function foldOffscreen(lines: OutlineLine[]): OutlineLine[] {
 }
 
 /** The outline to send, cut at maxChars. */
-export function compactOutline(lines: OutlineLine[], maxChars: number): { text: string; truncated: boolean } {
+export function compactOutline(lines: OutlineLine[], maxChars: number): { text: string; truncated: boolean; hiddenRows: boolean } {
   let kept = collapseTables(lines);
+  const hiddenRows = kept.some((l) => l.role === 'row' && l.count !== undefined);
   if (kept.reduce((n, l) => n + l.text.length + 1, 0) > FOLD_OVER_CHARS) kept = foldOffscreen(kept);
   const out: string[] = [];
   let chars = 0;
   for (const l of kept) {
     const line = render(l);
-    if (chars + line.length + 1 > maxChars) return { text: out.join('\n'), truncated: true };
+    if (chars + line.length + 1 > maxChars) return { text: out.join('\n'), truncated: true, hiddenRows };
     out.push(line);
     chars += line.length + 1;
   }
-  return { text: out.join('\n'), truncated: false };
+  return { text: out.join('\n'), truncated: false, hiddenRows };
 }

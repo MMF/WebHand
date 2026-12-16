@@ -4,7 +4,7 @@
  */
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import type { OffscreenRequest, OffscreenResponse, PdfText } from '../shared/offscreen';
+import type { OffscreenRequest, OffscreenResponse, NotPdf, PdfText } from '../shared/offscreen';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -32,10 +32,47 @@ async function handle(req: OffscreenRequest): Promise<unknown> {
   }
 }
 
-async function pdfText(url: string, maxPages: number, maxChars: number): Promise<PdfText> {
+/** The body if it is a PDF. Looks at the start only, so a big file of another kind isn't downloaded. */
+async function readPdf(res: Response): Promise<Uint8Array<ArrayBuffer> | null> {
+  const reader = res.body?.getReader();
+  if (!reader) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  let checked = false;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (value) {
+      chunks.push(value);
+      size += value.length;
+    }
+    // Readers accept a header anywhere in the first 1024 bytes; servers get the type wrong, so it alone decides nothing.
+    if (!checked && (done || size >= 1024)) {
+      checked = true;
+      const start = new TextDecoder('latin1').decode(join(chunks, size).subarray(0, 1029));
+      if (!start.includes('%PDF-')) {
+        void reader.cancel().catch(() => {});
+        return null;
+      }
+    }
+    if (done) return join(chunks, size);
+  }
+}
+
+function join(chunks: Uint8Array[], size: number): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.length;
+  }
+  return out;
+}
+
+async function pdfText(url: string, maxPages: number, maxChars: number): Promise<PdfText | NotPdf> {
   const res = await fetch(url, { credentials: 'include' });
   if (!res.ok) throw new Error(`Could not download the PDF (HTTP ${res.status}).`);
-  const data = new Uint8Array(await res.arrayBuffer());
+  const data = await readPdf(res);
+  if (!data) return { notPdf: true, contentType: (res.headers.get('content-type') ?? '').split(';')[0]?.trim() ?? '' };
   const doc = await pdfjs.getDocument({ data }).promise;
   const pages: string[] = [];
   let chars = 0;

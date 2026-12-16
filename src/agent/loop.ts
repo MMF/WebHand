@@ -9,7 +9,7 @@ import { GifRecorder } from '../background/gifRecorder';
 import { acceptsImages, createLooker, type Looker } from './vision';
 import { CURSOR_MS } from '../shared/settings';
 import { answerApproval, waitForApproval } from '../background/approvals';
-import { activeTab, isRestrictedUrl } from '../background/page';
+import { activeTab, isRestrictedUrl, pageNeeds } from '../background/page';
 import { toDataUrl } from '../background/images';
 import { describeClosed, describeDialog, type ClosedDialog } from '../shared/dialogs';
 import { RETRY, type ApprovalPrompt, type PageContextView, type ToolCallView } from '../shared/chat';
@@ -32,7 +32,7 @@ import { LoopDetector } from './loopDetector';
 import { composeUserMessage } from './pageContext';
 import { buildSystemPrompt } from './prompt';
 import { tabsOpenedBy } from './tabRegistry';
-import { neededTools, Toolset, toolTokens } from './toolset';
+import { neededTools, ownWords, WANTS_TABS, Toolset, toolTokens } from './toolset';
 import { taskStore, type TaskState } from './taskStore';
 
 export interface TurnInput {
@@ -328,8 +328,6 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
   let injected = false;
   /** Messages already searched for that: only this task's, not the chat before it. */
   let inspected = state.requestIndex ?? 1;
-  /** Messages already searched for hints that a rare tool is needed. */
-  let searched = 0;
   /** JSON mode: how many tools the system prompt describes. */
   let toolsInPrompt = env.toolset.offered().length;
   const toolNames = () => [...env.tools.map((t) => t.name), 'more_tools'];
@@ -376,8 +374,10 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     return claims?.length ? checkClaims(claims, evidence, await openTabs()) : null;
   };
   const unconfirmed = (problem: string) => `⚠️ **Not confirmed by WebHand:** ${problem}.`;
-  const claimFeedback = (problem: string) =>
-    `Your answer was not accepted: ${problem}. Never report success you did not observe. Investigate and do it with your tools now (tabs_list shows which tabs are open, tabs_close_all_opened closes the ones you opened), or tell the user plainly what was not done.`;
+  const claimFeedback = (problem: string) => {
+    env.toolset.load(['tabs_list', 'tabs_close_all_opened']);
+    return `Your answer was not accepted: ${problem}. Never report success you did not observe. Investigate and do it with your tools now (tabs_list shows which tabs are open, tabs_close_all_opened closes the ones you opened), or tell the user plainly what was not done.`;
+  };
 
   const persist = () =>
     taskStore.save({
@@ -601,21 +601,15 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
 
   /** Define the rare tools that the request, the page or the state of the task now calls for. */
   async function updateTools(): Promise<void> {
-    const fresh = messages
-      .slice(Math.max(1, searched))
-      .filter((m) => m.role !== 'assistant')
-      .map((m) => m.content)
-      .join('\n');
-    searched = messages.length;
     const drv = env.tabs?.drv();
     const tab = await drv?.page.getTab().catch(() => null);
     env.toolset.load(
       neededTools(
         {
           request: input.userText,
-          fresh,
+          page: env.tabs ? pageNeeds(env.tabs.current) : [],
           url: tab?.url,
-          tabs: env.tabs ? (await env.tabs.list().catch(() => [])).length : 0,
+          tabs: env.tabs ? 1 + (await env.tabs.list().catch(() => [])).filter((t) => t.owner === 'opened' && t.thisTask).length : 0,
           dialogOpen: Boolean(drv?.act.dialog()),
           trimmed: trimmed.droppedMessages > 0 || trimmed.compactedToolResults > 0,
         },
@@ -839,6 +833,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
         read: () => [...notes],
       },
       loadTools: (names) => env.toolset.load(names),
+      wantsTabs: WANTS_TABS.test(ownWords(input.userText)),
       vision: env.vision,
       ...(env.look ? { look: (image: ToolImage, question?: string) => (env.look as Looker)(image, { question, url: tab?.url, title: tab?.title }) } : {}),
       async askUser(question, options) {

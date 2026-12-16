@@ -163,6 +163,13 @@ export class AgentTabSet implements AgentTabs {
     return this.drv(tabId).page;
   }
 
+  private reminded = false;
+  remindSameSite(): boolean {
+    const first = !this.reminded;
+    this.reminded = true;
+    return first;
+  }
+
   async open(url: string, active: boolean): Promise<AgentTab> {
     const from = await chrome.tabs.get(this.current).catch(() => null);
     const t = await chrome.tabs.create({ url, active, ...(from ? { windowId: from.windowId, index: from.index + 1, openerTabId: from.id } : {}) });

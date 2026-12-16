@@ -65,7 +65,7 @@ async function restartWorker(context: BrowserContext, panel: Page): Promise<void
 test('acceptance: task A opens 5 tabs; the worker restarts; task B closes exactly those 5 and keeps the original and my other tabs', async ({ context, worker, extensionId }) => {
   const { other, page, panel } = await setup(context, worker, extensionId);
   ollama.script([open(1), open(2), open(3), open(4), open(5), done('Read five articles.')]);
-  await run(panel, 'research five articles');
+  await run(panel, 'compare five articles');
   expect(agentPages(context)).toHaveLength(5);
 
   // A tab of mine that I put in the group myself.
@@ -90,7 +90,7 @@ test('acceptance: task A opens 5 tabs; the worker restarts; task B closes exactl
 
   const result = (i: number) => ollama.requests[from + i]!.messages.at(-1)!.content;
   expect(result(1)).toContain('7 tabs, 5 opened by you');
-  expect(result(1).match(/opened by you in an earlier task: "research five articles"/g)).toHaveLength(5);
+  expect(result(1).match(/opened by you in an earlier task: "compare five articles"/g)).toHaveLength(5);
   expect(result(1)).toMatch(/"My files - OneDrive" \S+ \(the user's own tab \(original\)\)/);
   expect(result(1)).toMatch(/forms\.html \(in the WebHand group, no record of who opened it\)/);
   expect(result(2)).toMatch(/^Closed 5 tabs:/);
@@ -106,7 +106,7 @@ test('a false "already closed" is sent back, investigated and put right; if the 
   const { panel } = await setup(context, worker, extensionId);
   const lie = 'All the tabs I opened have already been closed ✅';
   ollama.script([open(1), open(2), done('Read two articles.')]);
-  await run(panel, 'research two articles');
+  await run(panel, 'compare two articles');
 
   ollama.script([{ text: lie }, { text: lie }]);
   await run(panel, 'close the tabs you opened');
@@ -127,7 +127,7 @@ test('a false claim in Arabic is caught too, as plain text and through done', as
   const { panel } = await setup(context, worker, extensionId);
   const lie = 'أغلقت جميع التبويبات';
   ollama.script([open(1), open(2), done('Read two articles.')]);
-  await run(panel, 'research two articles');
+  await run(panel, 'compare two articles');
 
   // Plain text: the follow-up lists the action, the tool log doesn't have it.
   ollama.claimRequests.length = 0;
@@ -167,7 +167,7 @@ test('tab limit: the next tab is refused until one is closed; going over asks th
     done('Read the articles.'),
   ]);
   const box = panel.getByRole('textbox', { name: 'Message' });
-  await box.fill('research articles');
+  await box.fill('compare articles');
   await box.press('Enter');
   const approval = panel.getByTestId('approval');
   await expect(approval).toContainText('already has 2 tabs open (your limit is 2)', { timeout: 20_000 });
@@ -193,7 +193,7 @@ test('result card: "WebHand opened N tabs" with Keep and Close them', async ({ c
 
   await page.bringToFront();
   ollama.script([open(2), open(3), done('Read two.')]);
-  await run(panel, 'read two articles');
+  await run(panel, 'compare two articles');
   await expect(offer.last()).toContainText('WebHand opened 2 tabs.');
   await offer.last().getByRole('button', { name: 'Close them' }).click();
   await expect(offer.last()).toHaveText('Closed 2 tabs.');
@@ -205,7 +205,7 @@ test('result card: "WebHand opened N tabs" with Keep and Close them', async ({ c
 test('tabs with no record are reported, and closed only after the user approves', async ({ context, worker, extensionId }) => {
   const { page, panel } = await setup(context, worker, extensionId);
   ollama.script([open(1), open(2), done('Read two.')]);
-  await run(panel, 'read two articles');
+  await run(panel, 'compare two articles');
   await panel.evaluate(() => chrome.storage.local.remove('agent/tabs'));
   await page.bringToFront();
   ollama.script([{ calls: [{ name: 'tabs_close_all_opened' }] }, { calls: [{ name: 'tabs_close_all_opened', args: { include_unrecorded: true } }] }, done('Closed the 2 tabs.')]);
@@ -248,7 +248,7 @@ const closeOpened: ScriptStep[] = [{ calls: [{ name: 'tabs_close_all_opened' }] 
 test('the extension is reloaded: "close the tabs you opened" closes exactly the 3 it opened', async ({ context, worker, extensionId }) => {
   const { page, other, panel } = await setup(context, worker, extensionId);
   ollama.script([open(1), open(2), open(3), done('Read three.')]);
-  await run(panel, 'research three articles');
+  await run(panel, 'compare three articles');
   // A tab of mine in the same group must survive.
   const created = context.waitForEvent('page');
   await panel.evaluate(async (url) => {
@@ -289,7 +289,7 @@ test('Chrome is restarted: restored tabs are recognised by URL and group', async
     const id = new URL(worker.url()).host;
     const { panel } = await setup(context, worker, id);
     ollama.script([open(1), open(2), open(3), done('Read three.')]);
-    await run(panel, 'research three articles');
+    await run(panel, 'compare three articles');
     const ids = () => worker.evaluate(async () => (await chrome.tabs.query({})).filter((t) => t.url?.includes('article.html?n=')).map((t) => t.id!));
     const before = await ids();
     expect(before).toHaveLength(3);

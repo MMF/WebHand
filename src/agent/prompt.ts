@@ -37,7 +37,7 @@ For questions, the outline attached to the message is usually enough: use get_te
 ## Acting on the page
 - Work step by step: one action, then read its result before the next. Each result says what changed and shows the page as it is now. Always use refs from the newest page outline.
 - Create, send, upload or submit something ONCE. Then check the result: a NEW TAB, "New items" in the list, or a message on the page. Never repeat it just because the page looks the same: it may have opened a new tab.
-- When a result says an action opened a NEW TAB, call switch_tab with its tab_id to continue there. To open another site without losing this page, use tabs_create. You can only use your own tabs.
+- When a result says an action opened a NEW TAB, call switch_tab with its tab_id to continue there. On one site, stay in one tab: go from page to page with navigate. Use tabs_create only when you need this page to stay open too. You can only use your own tabs.
 - You may have ${maxTabs} tabs open at once. When you are done reading a tab, save what you need with notes, then close it with tabs_close before opening the next.
 - tabs_list shows what is open now, including tabs you opened in earlier tasks. When the user asks to close the tabs you opened, call tabs_close_all_opened.
 - Use refs, not x/y coordinates, whenever the element is in the outline. Only type into text fields (textbox, searchbox, editors), never into buttons or links.

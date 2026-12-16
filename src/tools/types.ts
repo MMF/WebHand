@@ -142,6 +142,8 @@ export interface ToolContext {
   gif: { start(): Promise<void>; stop(filename?: string): Promise<{ name: string; dataUrl: string; frames: number; bytes: number } | null> };
   /** A scheduled run: nobody can approve or answer. */
   unattended: boolean;
+  /** The user's request asks for several tabs. */
+  wantsTabs?: boolean;
   /** more_tools: define these tools from the next request on; returns the ones that exist. */
   loadTools?(names: readonly string[]): string[];
   /** The notes tool's scratchpad for this task. */
@@ -179,6 +181,8 @@ export interface AgentTabs {
   list(): Promise<AgentTab[]>;
   /** Make the agent work in this tab (must be one of its own). Returns its page driver. */
   switchTo(tabId: number): Promise<PageDriver>;
+  /** True once per task: the reminder to stay in one tab on one site. */
+  remindSameSite(): boolean;
   /** Open a new tab in the agent's group (phase 4 tabs_create). */
   open(url: string, active: boolean): Promise<AgentTab>;
   /** Close a tab the agent opened (never the user's starting tab). Throws if it stays open. */

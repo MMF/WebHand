@@ -6,18 +6,22 @@
  * Tools are never taken away during a task: each change makes the server read the whole
  * prompt again, so it should happen rarely.
  */
-import { QA_TOOLS, toolSpecs } from '../tools/registry';
+import { OPT_IN_TOOLS, QA_TOOLS, toolSpecs } from '../tools/registry';
 import moreTools from '../tools/moreTools';
 import type { Tool } from '../tools/types';
+import { UNTRUSTED_TAG } from '../shared/untrusted';
 import { CHARS_PER_TOKEN } from './contextBudget';
 
 const CORE_ACT = ['read_page', 'get_text', 'find', 'screenshot', 'click', 'type', 'key_press', 'form_input', 'scroll', 'hover', 'navigate', 'reload', 'wait', 'ask_user', 'update_plan', 'done'];
 const CORE_ASK = ['read_page', 'get_text', 'find', 'screenshot', 'extract_data', 'notes'];
 const TABS = ['tabs_list', 'switch_tab', 'tabs_create', 'tabs_close', 'tabs_close_all_opened'];
 
+/** The user asks for several tabs, or for things that are easiest side by side. */
+export const WANTS_TABS = /\btabs?\b|\bcompar|\bside by side\b|\beach (site|page|link|result)|https?:\/\/\S+[^]*https?:\/\//i;
+
 /** Words in the user's request that point to a rare tool. */
 const REQUEST: [RegExp, string[]][] = [
-  [/\btabs?\b|\bcompar|\bside by side\b|\beach (site|page|link|result)|https?:\/\/\S+[^]*https?:\/\//i, [...TABS, 'notes']],
+  [WANTS_TABS, [...TABS, 'notes']],
   [/\bupload|\battach/i, ['upload_file']],
   [/\bdrag|\breorder|\bre-?arrange|\bkanban|\bslider/i, ['drag']],
   [/\bzoom|\bcharts?\b|\bgraphs?\b|\bicons?\b|\btiny\b|\bsmall (text|print)/i, ['zoom', 'look']],
@@ -36,39 +40,44 @@ const REQUEST: [RegExp, string[]][] = [
   [/\bnotes?\b/i, ['notes']],
 ];
 
-/** Things in a page outline that need a rare tool. */
-const PAGE: [RegExp, string[]][] = [
-  [/^\s*\[\d+\] .*(type=file|\bno file\b|\bfiles=\d)/m, ['upload_file']],
-  [/^\s*\[\d+\] .* draggable\b/m, ['drag']],
-  [/^\s*\[\d+\] slider\b/m, ['drag']],
-];
+/**
+ * The user's request without page text that travels with it: a quoted selection
+ * (context menu) and wrapped content (a scheduled task's previous answer).
+ */
+export function ownWords(request: string): string {
+  return request.replace(new RegExp(`<${UNTRUSTED_TAG}[^]*?(?:</${UNTRUSTED_TAG}>|$)`, 'g'), ' ').replace(/^>.*$/gm, ' ');
+}
 
 export interface ToolSignals {
-  /** The user's own words. */
+  /** The user's message. */
   request: string;
-  /** Messages added since the last look: page outlines and tool results. */
-  fresh: string;
+  /** What the elements on the page need (PageSnapshot.needs). Never taken from its text. */
+  page: readonly string[];
   url?: string;
-  /** Tabs the agent has. */
+  /** The tab the task started in plus those it opened. Tabs of earlier tasks are no reason to open more. */
   tabs: number;
   dialogOpen: boolean;
   /** Older steps were trimmed: worth saving facts in notes. */
   trimmed: boolean;
 }
 
-/** Rare tools this moment calls for. */
+/**
+ * Rare tools this moment calls for. Page text has no say in it: any page could otherwise
+ * bring in a tool by naming it. Only the user's words, the kind of elements on the page and
+ * the state of the task count, and never for a tool the user has to turn on (run_js).
+ */
 export function neededTools(s: ToolSignals, all: readonly Tool[]): string[] {
   const need = new Set<string>();
   const add = (names: readonly string[]) => names.forEach((n) => need.add(n));
-  for (const [re, names] of REQUEST) if (re.test(s.request)) add(names);
-  for (const [re, names] of PAGE) if (re.test(s.fresh)) add(names);
-  // Results name the tool to use next ("call switch_tab", "extract_table ref 12 reads them all").
-  for (const t of all) if (t.name.includes('_') && new RegExp(`\\b${t.name}\\b`).test(s.fresh)) need.add(t.name);
+  const request = ownWords(s.request);
+  for (const [re, names] of REQUEST) if (re.test(request)) add(names);
+  for (const t of all) if (t.name.includes('_') && new RegExp(`\\b${t.name}\\b`).test(request)) need.add(t.name);
+  add(s.page);
   if (s.tabs > 1) add([...TABS, 'notes']);
   if (s.dialogOpen) need.add('handle_dialog');
   if (s.trimmed) need.add('notes');
   if (s.url && /\.pdf($|[?#])/i.test(s.url)) need.add('read_pdf');
-  return [...need];
+  return [...need].filter((n) => !OPT_IN_TOOLS.has(n));
 }
 
 export class Toolset {

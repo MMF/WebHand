@@ -68,11 +68,15 @@ if (!g.__webhandContent) {
       case 'page/snapshot': {
         if (req.options.refBase) refs.ensureBase(req.options.refBase);
         const tree = snapshotTree(document, req.options, refs, geometry());
+        // Chrome shows text files (raw code, logs, JSON) as one <pre>, which the outline cuts short.
+        const pre = document.body?.children.length === 1 && !/html|xml/.test(document.contentType) ? document.body.firstElementChild : null;
+        const file = pre?.tagName === 'PRE' ? (pre.textContent?.length ?? 0) : 0;
         const snapshot: PageSnapshot = {
           url: location.href,
           title: document.title,
           pageId,
-          text: tree.text,
+          text: file > tree.text.length ? `${tree.text}\n(plain text file, ${file} characters; only the start is shown: get_text reads it)` : tree.text,
+          needs: tree.needs,
           elements: tree.elements,
           truncated: tree.truncated,
           ...(tree.full !== undefined ? { full: tree.full } : {}),

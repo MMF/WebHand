@@ -1,5 +1,6 @@
 import { WebHandError } from '../shared/errors';
-import type { ContentRequest, ContentResponse, PageSnapshot, PageText, Rect, ScrollPos, SnapshotOptions } from '../shared/pageProtocol';
+import { PAGE_NEEDS } from '../shared/pageProtocol';
+import type { ContentRequest, ContentResponse, PageNeed, PageSnapshot, PageText, Rect, ScrollPos, SnapshotOptions } from '../shared/pageProtocol';
 import type { PageDriver, ScreenshotOptions, ScreenshotResult } from '../tools/types';
 import { describeDialog, type PageDialog } from '../shared/dialogs';
 import { CdpSession, withDebugger } from './cdp';
@@ -64,6 +65,10 @@ function recordRefMax(tabId: number, max: number | undefined): void {
   void chrome.storage.session.set({ [`refmax/${tabId}`]: max }).catch(() => {});
 }
 
+/** What the newest outline of each tab calls for. */
+const needs = new Map<number, PageNeed[]>();
+export const pageNeeds = (tabId: number): readonly PageNeed[] => needs.get(tabId) ?? [];
+
 /**
  * Ask the content script, but never hang: a JavaScript dialog freezes the page and the
  * content script with it, so every request races against dialogs and a timeout.
@@ -114,7 +119,11 @@ async function ask<T>(tab: chrome.tabs.Tab & { id: number }, req: ContentRequest
   if (!res.ok) {
     throw new WebHandError({ code: /no longer exists/.test(res.error) ? 'STALE_REF' : 'UNKNOWN', message: res.error });
   }
-  if (req.type === 'page/snapshot') recordRefMax(tab.id, (res.value as { maxRef?: number }).maxRef);
+  if (req.type === 'page/snapshot') {
+    const snap = res.value as Pick<PageSnapshot, 'maxRef' | 'needs'>;
+    recordRefMax(tab.id, snap.maxRef);
+    needs.set(tab.id, PAGE_NEEDS.filter((n) => snap.needs?.includes(n)));
+  }
   return res.value;
 }
 

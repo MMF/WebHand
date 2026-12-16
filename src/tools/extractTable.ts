@@ -32,7 +32,10 @@ export default defineTool({
   },
   requiresApproval: false,
   async execute({ ref, format, max_rows }, ctx) {
-    const t = await ctx.act.table(ref);
+    const t = await ctx.act.table(ref).catch((err: unknown) => {
+      ctx.loadTools?.(['extract_data']); // the error suggests it
+      throw err;
+    });
     const limit = max_rows ?? 500;
     const rows = t.rows.slice(0, limit + (t.header ? 1 : 0));
     const cut = t.rows.length > rows.length;

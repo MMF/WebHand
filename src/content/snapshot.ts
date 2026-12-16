@@ -1,4 +1,4 @@
-import type { SnapshotOptions } from '../shared/pageProtocol';
+import type { PageNeed, SnapshotOptions } from '../shared/pageProtocol';
 import { compactOutline, render, type OutlineLine } from './compact';
 import { fingerprintOf, type RefRegistry } from './refs';
 import {
@@ -34,6 +34,7 @@ export interface TreeResult {
   truncated: boolean;
   /** compact: the outline before collapsing. */
   full?: string;
+  needs: PageNeed[];
 }
 
 /** How much of a page is walked before collapsing. */
@@ -52,6 +53,7 @@ const LEAF_ROLES = new Set(['textbox', 'searchbox', 'combobox', 'listbox', 'slid
 
 class Writer {
   readonly lines: OutlineLine[] = [];
+  readonly needs = new Set<PageNeed>();
   private chars = 0;
   elements = 0;
   truncated = false;
@@ -128,9 +130,10 @@ export function snapshotTree(doc: Document, options: SnapshotOptions, refs: RefR
   w.flushText();
   refs.prune();
   const full = w.lines.map(render).join('\n');
-  if (!options.compact) return { text: full, elements: w.elements, truncated: w.truncated };
-  const { text, truncated } = compactOutline(w.lines, options.maxChars);
-  return { text, elements: w.elements, truncated: truncated || w.truncated, full };
+  if (!options.compact) return { text: full, elements: w.elements, truncated: w.truncated, needs: [...w.needs] };
+  const { text, truncated, hiddenRows } = compactOutline(w.lines, options.maxChars);
+  if (hiddenRows) w.needs.add('extract_table');
+  return { text, elements: w.elements, truncated: truncated || w.truncated, full, needs: [...w.needs] };
 }
 
 function safeOrigin(doc: Document): string {
@@ -282,6 +285,8 @@ function emit(el: Element, role: string, name: string, states: string[], ctx: Ct
     const href = shortHref(link, ctx.origin);
     if (href) line += ` → ${href}`;
   }
+  if (el.tagName === 'INPUT' && (el as HTMLInputElement).type === 'file') ctx.w.needs.add('upload_file');
+  if (role === 'slider' || el.getAttribute('draggable') === 'true') ctx.w.needs.add('drag');
   const off = isOffscreen(el, ctx);
   if (off) line += ' (offscreen)';
   ctx.visitor?.({ el, ref, role, name, line });

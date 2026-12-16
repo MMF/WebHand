@@ -11,6 +11,9 @@ export interface SnapshotOptions {
   refBase?: number;
 }
 
+export const PAGE_NEEDS = ['upload_file', 'drag', 'extract_table'] as const;
+export type PageNeed = (typeof PAGE_NEEDS)[number];
+
 export interface PageSnapshot {
   url: string;
   title: string;
@@ -23,6 +26,8 @@ export interface PageSnapshot {
   /** Element lines emitted, and whether maxChars cut the tree short. */
   elements: number;
   truncated: boolean;
+  /** Rare tools that elements on the page call for, judged by the elements and never by text. */
+  needs?: PageNeed[];
   /** Highest ref issued in this document so far. */
   maxRef?: number;
   viewport: { width: number; height: number; scrollY: number; scrollHeight: number };

@@ -1,11 +1,11 @@
 import { offscreen } from '../background/offscreen';
-import type { PdfText } from '../shared/offscreen';
+import type { NotPdf, PdfText } from '../shared/offscreen';
 import { wrapUntrusted } from '../shared/untrusted';
 import { defineTool } from './types';
 
 export default defineTool({
   name: 'read_pdf',
-  description: 'Read the text of the PDF in the current tab, or at url.',
+  description: 'Read the text of a PDF file, in the current tab or at url (other files: get_text).',
   schema: {
     type: 'object',
     properties: {
@@ -22,7 +22,14 @@ export default defineTool({
     const from = m ? Number(m[1]) : 1;
     const to = m ? Number(m[2] ?? m[1]) : Number.POSITIVE_INFINITY;
     const maxChars = Math.max(4000, ctx.settings.pageContextChars * 2);
-    const pdf = await offscreen<PdfText>({ type: 'pdf', url: target, maxPages: Number.isFinite(to) ? to : 200, maxChars: maxChars + 20_000 });
+    const pdf = await offscreen<PdfText | NotPdf>({ type: 'pdf', url: target, maxPages: Number.isFinite(to) ? to : 200, maxChars: maxChars + 20_000 });
+    if ('notPdf' in pdf) {
+      // The server's own words: keep them to what a content type can look like.
+      const type = /^[\w.+-]+\/[\w.+-]+$/.test(pdf.contentType) ? pdf.contentType : 'unknown type';
+      const here = !url || url.split('#')[0] === tab.url?.split('#')[0];
+      const hint = /^(image|audio|video|font)\//.test(type) ? (type.startsWith('image/') ? 'Open it and use screenshot.' : 'It has no text to read.') : here ? 'Use get_text.' : 'Open it with navigate, then use get_text.';
+      return { ok: true, content: `This is not a PDF (${type}). ${hint}`, summary: `Not a PDF (${type}).`, changed: false };
+    }
     let out = '';
     let shown = 0;
     for (let i = from - 1; i < Math.min(pdf.pages.length, to); i++) {

@@ -5,6 +5,12 @@ export type OffscreenRequest =
 
 export type OffscreenResponse = { ok: true; value: unknown } | { ok: false; error: string };
 
+/** The URL serves something else; contentType as the server names it. */
+export interface NotPdf {
+  notPdf: true;
+  contentType: string;
+}
+
 export interface PdfText {
   pages: string[];
   numPages: number;

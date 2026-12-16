@@ -1,11 +1,23 @@
 import { SNAPSHOT_MAX_CHARS } from '../agent/contextBudget';
 import { getSiteMode } from '../shared/permissions';
 import { wrapUntrusted } from '../shared/untrusted';
-import { defineTool } from './types';
+import { defineTool, type ToolContext, type ToolResult } from './types';
+
+const samePage = (a: string, b: string) => {
+  const plain = (u: string) => u.replace(/#.*$/, '').replace(/\/$/, '');
+  return plain(a) === plain(b);
+};
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return '';
+  }
+};
 
 export default defineTool({
   name: 'tabs_create',
-  description: 'Open a URL in a new tab and work there.',
+  description: 'Open a URL in a new tab, only to keep the current page open too; otherwise use navigate.',
   schema: {
     type: 'object',
     properties: {
@@ -36,7 +48,21 @@ export default defineTool({
     if ((await getSiteMode(target)) === 'blocked') {
       return { ok: false, error: { code: 'PAGE_RESTRICTED', message: `${parsed.hostname} is blocked in WebHand's site permissions. Tell the user.` } };
     }
-    const open = (await ctx.tabs.list()).filter((t) => t.owner === 'opened');
+    const all = await ctx.tabs.list();
+    const here = all.find((t) => t.current);
+    const same = all.find((t) => (t.thisTask || t.current) && samePage(t.url, parsed.href));
+    if (same && sw === false) return { ok: true, content: `Already open: tab_id ${same.id} shows ${same.url}. No second tab was opened.`, summary: `${parsed.hostname} was already open (tab_id ${same.id}).`, changed: false };
+    if (same) return show(ctx, same.id, `Already open: ${same.current ? 'you are in it' : 'switched to it'}, no second tab was opened. tab_id ${same.id}`, `${parsed.hostname} was already open (tab_id ${same.id}).`);
+    // One site, one tab, unless the user or the model really wants several.
+    if (here?.owner === 'opened' && here.thisTask && sw !== false && !ctx.wantsTabs && hostOf(here.url) === parsed.host && ctx.tabs.remindSameSite()) {
+      return {
+        ok: true,
+        content: `Not opened: the tab you are in is already on ${parsed.host}. Use navigate with this URL to go there in the same tab ("back" returns). Only if you need both pages open at once, call tabs_create again.`,
+        summary: `Not opened: already on ${parsed.host}, use navigate.`,
+        changed: false,
+      };
+    }
+    const open = all.filter((t) => t.owner === 'opened');
     if (open.length >= ctx.settings.maxAgentTabs && !over_limit) {
       return {
         ok: false,
@@ -52,15 +78,20 @@ export default defineTool({
     if (sw === false) {
       return { ok: true, content: `Opened tab_id ${tab.id}: ${parsed.href} (in the background; call switch_tab to work in it).`, summary: `Opened ${parsed.hostname} in a new tab.`, changed: true };
     }
-    const page = await ctx.tabs.switchTo(tab.id);
-    await ctx.tabs.waitForLoad(tab.id);
-    const snap = await page.snapshot({ filter: 'all', maxChars: Math.min(ctx.settings.pageContextChars, SNAPSHOT_MAX_CHARS), compact: true });
-    return {
-      ok: true,
-      content: `Opened and switched to tab_id ${tab.id}: "${snap.title}" ${snap.url}\n\nPage now:\n${wrapUntrusted(snap.text || '(no readable elements)', { url: snap.url, title: snap.title })}`,
-      summary: `Opened ${parsed.hostname} in a new tab (tab_id ${tab.id}).`,
-      pageState: true,
-      changed: true,
-    };
+    return show(ctx, tab.id, `Opened and switched to tab_id ${tab.id}`, `Opened ${parsed.hostname} in a new tab (tab_id ${tab.id}).`, true);
   },
 });
+
+/** Work in this tab: switch there and report its page. */
+async function show(ctx: ToolContext, id: number, what: string, summary: string, changed = false): Promise<ToolResult> {
+  const page = await ctx.tabs.switchTo(id);
+  await ctx.tabs.waitForLoad(id);
+  const snap = await page.snapshot({ filter: 'all', maxChars: Math.min(ctx.settings.pageContextChars, SNAPSHOT_MAX_CHARS), compact: true });
+  return {
+    ok: true,
+    content: `${what}: "${snap.title}" ${snap.url}\n\nPage now:\n${wrapUntrusted(snap.text || '(no readable elements)', { url: snap.url, title: snap.title })}`,
+    summary,
+    pageState: true,
+    changed,
+  };
+}

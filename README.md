@@ -219,7 +219,7 @@ ones in view, and on big pages each off-screen section becomes one line.
 
 Tool definitions are part of every request, so only the common tools are sent at first (about
 1,900 tokens). Others join when the request, the page or the task calls for them, such as the
-tab tools once there is a second tab, or `handle_dialog` when a dialog is open. The model can
+tab tools once there is a second tab, or `handle_dialog` when a dialog is open. What a page says never loads a tool. The model can
 also load one itself with `more_tools`. The `… ctx` hover shows what they take.
 
 ### Model test
