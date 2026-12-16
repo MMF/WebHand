@@ -17,6 +17,8 @@ export type PanelToWorker =
   | { type: 'chat/stop'; requestId: string }
   | { type: 'approval/answer'; approvalId: string; decision: ApprovalDecision; file?: UploadedFile }
   | { type: 'user/answer'; questionId: string; answer: string }
+  /** The user's answer to a page's JavaScript dialog, from its card. at: which dialog. */
+  | { type: 'dialog/answer'; tabId: number; at: number; accept: boolean; text?: string }
   | { type: 'task/resume'; requestId: string }
   | { type: 'task/discard'; requestId: string }
   /** Close the tabs this task opened (button on its result). */

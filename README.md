@@ -275,7 +275,9 @@ Other behaviour around actions:
 - **Duplicate creations are blocked.** The model can't create, send or upload the same
   thing twice in a task without giving a reason.
 - **JavaScript dialogs** (alert, confirm, "leave page?") are reported to the model, which
-  answers them with `handle_dialog`. They never freeze the agent.
+  answers them with `handle_dialog`. They never freeze the agent. The panel shows the dialog
+  too: answer it there or on the page, and the agent is told and goes on. If the debugger was
+  detached while a dialog was open, Chrome lets only you answer it, on the page.
 
 ### Panel features
 

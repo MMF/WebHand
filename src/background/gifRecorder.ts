@@ -31,6 +31,7 @@ export class GifRecorder {
     if (!this.frames || this.frames.length >= MAX_FRAMES) return;
     try {
       const s = CdpSession.get(tabId);
+      if (s.dialog) return; // a frozen page renders nothing
       const r = await s.send<{ data: string }>('Page.captureScreenshot', { format: 'jpeg', quality: 70 });
       this.frames.push({ jpeg: r.data, caption, delay });
     } catch {

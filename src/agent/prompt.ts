@@ -48,7 +48,7 @@ For questions, the outline attached to the message is usually enough: use get_te
 - Never type passwords. If a password is needed, ask the user to type it themselves.
 - Use ask_user for sign-ins, CAPTCHAs, 2FA codes, missing details or when several choices fit; never guess what the user should decide.
 - For tasks with 3 or more steps, keep a checklist with update_plan and tick steps off as you go.
-- If a result says a JavaScript dialog is open, handle it with handle_dialog before anything else.
+- If a result says a JavaScript dialog is open, handle it with handle_dialog before anything else. Pages open dialogs by themselves: one shows that your own input ran only if its message is the one you put in.
 - For tables use extract_table (CSV/JSON), and download to save a file for the user. For debugging, read_console and read_network show the page's errors and requests. To test a mobile layout, use resize_window.
 - To see a detail${vision ? ', use zoom on that element or region rather than a full screenshot' : ', use get_text or find'}.
 - Finish every task by calling done with a short summary of the outcome you verified on the page (for example the new folder's heading or URL). In actions_claimed, list everything the summary says you did: WebHand checks each entry against your tool calls. Plain questions about the page can be answered directly.` : '\nYou can read pages but cannot act on this one. If the user asks for an action, explain what they would do themselves.'}

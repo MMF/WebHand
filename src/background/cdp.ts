@@ -1,14 +1,9 @@
+import { dialogKey, dialogTab, type ClosedDialog, type DialogRecord, type PageDialog } from '../shared/dialogs';
 import { WebHandError } from '../shared/errors';
 
-type Send = <R>(method: string, params?: object) => Promise<R>;
+export type { PageDialog } from '../shared/dialogs';
 
-/** A JavaScript dialog (alert/confirm/prompt/beforeunload) blocking the page. */
-export interface PageDialog {
-  type: 'alert' | 'confirm' | 'prompt' | 'beforeunload';
-  message: string;
-  defaultPrompt?: string;
-  url: string;
-}
+type Send = <R>(method: string, params?: object) => Promise<R>;
 
 /**
  * One debugger session per tab for the length of a task: trusted mouse/keyboard input
@@ -63,6 +58,10 @@ export function consoleEntry(method: string, p: Record<string, unknown>): Consol
   return { level, text: String(e.text ?? '').slice(0, 2000), source: e.source ?? 'browser', url: e.url, line: e.lineNumber, at };
 }
 
+/** A page that takes longer than this to evaluate "1" is frozen, most likely by a dialog. */
+const FROZEN_MS = 1000;
+const after = <T>(ms: number, value: T) => new Promise<T>((r) => setTimeout(() => r(value), ms));
+
 export class CdpSession {
   private static readonly sessions = new Map<number, CdpSession>();
   private static listening = false;
@@ -74,6 +73,24 @@ export class CdpSession {
   private lastNetwork = 0;
   /** The open JavaScript dialog, if any: the page is frozen until it's handled. */
   dialog: PageDialog | null = null;
+  /** The last dialog that closed in this tab, and how. */
+  lastDialog: ClosedDialog | null = null;
+  /** Described by the loop: what the agent did last. */
+  lastAction: string | undefined;
+  /** Closed by the user, not yet reported to the model. */
+  private untold: ClosedDialog[] = [];
+  /** Dialogs that opened, for the claim check. */
+  private opened: PageDialog[] = [];
+  private answeredBy: ClosedDialog['closedBy'] = 'user';
+  private loading: Promise<void> | undefined;
+  /** `dialog` comes from storage or from before a detach: its closing may go unreported. */
+  private unsure = false;
+  private probe: Promise<boolean> | undefined;
+  private closeWaiters = new Set<() => void>();
+  /** A task uses this tab. */
+  private held = false;
+  /** The task ended with a dialog open: run this when it closes, then detach. */
+  private cleanup: (() => Promise<void>) | undefined;
   private dialogWaiters = new Set<(d: PageDialog) => void>();
   private dragData: unknown = null;
   /** resize_window set a device-metrics override: cleared at the end of the task. */
@@ -99,11 +116,13 @@ export class CdpSession {
     await Promise.all([...CdpSession.sessions.values()].map((s) => s.detach()));
   }
 
-  private static listen(): void {
+  /** Called on every worker start: a dialog that the user closes must wake the worker. */
+  static listen(): void {
     if (CdpSession.listening) return;
     CdpSession.listening = true;
     chrome.debugger.onEvent.addListener((source, method, params) => {
-      const s = source.tabId !== undefined ? CdpSession.sessions.get(source.tabId) : undefined;
+      if (source.tabId === undefined) return;
+      const s = method.startsWith('Page.javascriptDialog') ? CdpSession.get(source.tabId) : CdpSession.sessions.get(source.tabId);
       if (s) s.onEvent(method, (params ?? {}) as Record<string, unknown>);
     });
     chrome.debugger.onDetach.addListener((source, reason) => {
@@ -112,20 +131,43 @@ export class CdpSession {
         s.attached = false;
         s.detachReason = reason;
         s.inflight.clear();
-        s.dialog = null;
+        // The dialog outlives the debugger, unless the tab itself is gone.
+        if (reason === 'target_closed') s.forget();
+        else s.loseSight();
+      }
+    });
+    chrome.tabs.onRemoved.addListener((tabId) => {
+      CdpSession.sessions.get(tabId)?.forget();
+      CdpSession.sessions.delete(tabId);
+      void chrome.storage.session.remove(dialogKey(tabId)).catch(() => {});
+    });
+    // Dialogs left open by an earlier worker: check that they are still there.
+    void chrome.storage.session.get(null).then((all) => {
+      for (const [key, value] of Object.entries(all)) {
+        const tabId = dialogTab(key);
+        if (tabId !== null && (value as DialogRecord).open) void CdpSession.get(tabId).current();
       }
     });
   }
 
-  async attach(): Promise<void> {
-    if (this.attached) return;
+  private attaching: Promise<void> | undefined;
+
+  attach(): Promise<void> {
+    if (this.attached) return Promise.resolve();
+    return (this.attaching ??= this.attachNow().finally(() => (this.attaching = undefined)));
+  }
+
+  private async attachNow(): Promise<void> {
     const target = { tabId: this.tabId };
+    const started = Date.now();
+    let reused = false;
     try {
       await chrome.debugger.attach(target, '1.3');
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (/already attached/i.test(msg) && !this.detachReason) {
         // Attached by us in an earlier worker lifetime: reuse it.
+        reused = true;
       } else {
         throw new WebHandError({
           code: 'DEBUGGER_REFUSED',
@@ -138,12 +180,161 @@ export class CdpSession {
     }
     this.attached = true;
     this.detachReason = undefined;
-    await this.send('Network.enable', { maxTotalBufferSize: 1_000_000 }).catch(() => {});
-    // Console + uncaught errors (Runtime) and browser log entries (Log replays what it has).
-    await this.send('Runtime.enable').catch(() => {});
-    await this.send('Log.enable').catch(() => {});
-    // Page events report JavaScript dialogs, which would otherwise freeze the agent.
-    await this.send('Page.enable').catch(() => {});
+    await this.restore();
+    const enabled = Promise.all([
+      this.command('Network.enable', { maxTotalBufferSize: 1_000_000 }).catch(() => {}),
+      // Console + uncaught errors (Runtime) and browser log entries (Log replays what it has).
+      this.command('Runtime.enable').catch(() => {}),
+      this.command('Log.enable').catch(() => {}),
+      // Page events report JavaScript dialogs, which would otherwise freeze the agent.
+      this.command('Page.enable').catch(() => {}),
+    ]);
+    // A frozen page answers none of these until its dialog is closed, so never wait for them blindly.
+    if (await this.responds()) {
+      if (this.dialog && this.dialog.at < started) this.closedUnseen();
+      await Promise.race([enabled, after(5000, undefined)]);
+    } else if (this.dialog && reused) {
+      this.unsure = false; // never detached: the closing will be reported
+    }
+  }
+
+  // ── JavaScript dialogs ──
+
+  /** Does the page run script? Not while a dialog is open. */
+  async responds(): Promise<boolean> {
+    this.probe ??= this.command('Runtime.evaluate', { expression: '1' })
+      .then(
+        () => true,
+        // An error is an answer too, unless the debugger went away.
+        (err: unknown) => !/detached|not attached/i.test(String(err)),
+      )
+      .then((ok) => {
+        this.probe = undefined;
+        // Also runs when the answer comes late: the page was frozen and no longer is.
+        if (ok && this.unsure) this.closedUnseen();
+        return ok;
+      });
+    return Promise.race([this.probe, after(FROZEN_MS, false)]);
+  }
+
+  /** The open dialog, after checking that one known from before a restart or detach still exists. */
+  async current(): Promise<PageDialog | null> {
+    await this.restore();
+    if (this.dialog && this.unsure) {
+      if (this.attached) await this.responds();
+      else
+        await this.attach().catch(() => {
+          // Can't look: the page itself will show whether it is frozen.
+          this.dialog = null;
+          this.save();
+        });
+    }
+    return this.dialog;
+  }
+
+  /** Read what an earlier worker recorded about this tab, once. */
+  private restore(): Promise<void> {
+    return (this.loading ??= (async () => {
+      const key = dialogKey(this.tabId);
+      const rec = (await chrome.storage.session.get(key).catch(() => ({}) as Record<string, unknown>))[key] as DialogRecord | undefined;
+      if (!rec) return;
+      this.lastDialog ??= rec.last ?? null;
+      this.untold.unshift(...(rec.untold ?? []));
+      if (rec.open && !this.dialog) {
+        this.dialog = rec.open;
+        this.unsure = true;
+      }
+    })());
+  }
+
+  private save(): void {
+    const key = dialogKey(this.tabId);
+    const rec: DialogRecord = {
+      ...(this.dialog ? { open: this.dialog } : {}),
+      ...(this.lastDialog ? { last: this.lastDialog } : {}),
+      ...(this.untold.length ? { untold: this.untold } : {}),
+    };
+    void (Object.keys(rec).length ? chrome.storage.session.set({ [key]: rec }) : chrome.storage.session.remove(key)).catch(() => {});
+  }
+
+  private noteClosed(how: { result?: ClosedDialog['result']; userInput?: string; closedBy: ClosedDialog['closedBy'] }): void {
+    const d = this.dialog;
+    if (!d) return;
+    this.dialog = null;
+    this.unsure = false;
+    this.lastDialog = { type: d.type, message: d.message, ...(d.after ? { after: d.after } : {}), ...how, at: Date.now() };
+    if (how.closedBy === 'user') this.untold = [...this.untold, this.lastDialog].slice(-5);
+    this.save();
+    for (const w of this.closeWaiters) w();
+    this.closeWaiters.clear();
+    // No task uses the tab any more: the debugger only stayed for this dialog.
+    if (!this.held) void this.release(this.cleanup);
+  }
+
+  private closedUnseen(): void {
+    this.noteClosed({ closedBy: 'user' });
+  }
+
+  /** The debugger is gone while a dialog is open. The page's own answer tells when it is closed. */
+  private loseSight(): void {
+    const d = this.dialog;
+    this.probe = undefined;
+    if (!d) return;
+    this.unsure = true;
+    const gone = () => {
+      if (this.dialog === d && this.unsure) this.closedUnseen();
+    };
+    chrome.tabs.sendMessage(this.tabId, { type: 'page/state' }, { frameId: 0 }).then(gone, (err: unknown) => {
+      if (!/Receiving end does not exist|Could not establish connection/i.test(String(err))) gone();
+    });
+  }
+
+  private forget(): void {
+    this.dialog = null;
+    this.unsure = false;
+    this.cleanup = undefined;
+    this.untold = [];
+    this.lastDialog = null;
+    this.save();
+    for (const w of this.closeWaiters) w();
+    this.closeWaiters.clear();
+  }
+
+  /** Dialogs the user closed since the last call, oldest first. */
+  takeClosed(): ClosedDialog[] {
+    const list = this.untold;
+    if (!list.length) return [];
+    this.untold = [];
+    this.save();
+    return list;
+  }
+
+  /** Dialogs that opened since the last call. */
+  takeOpened(): PageDialog[] {
+    return this.opened.splice(0);
+  }
+
+  /** Resolves when the open dialog closes, or at once if there is none. */
+  whenClosed(): Promise<void> {
+    return this.dialog ? new Promise((r) => this.closeWaiters.add(r)) : Promise.resolve();
+  }
+
+  /** A task starts using this tab: it decides from now on when to detach. */
+  hold(): void {
+    this.held = true;
+    this.cleanup = undefined;
+  }
+
+  /**
+   * The task is done with this tab. Detaching while a dialog is open would make it
+   * unanswerable for WebHand, so that waits until it is closed.
+   */
+  async release(cleanup?: () => Promise<void>): Promise<void> {
+    this.held = false;
+    this.cleanup = this.dialog ? cleanup : undefined;
+    if (this.dialog) return; // noteClosed comes back here
+    await cleanup?.().catch(() => {});
+    if (!this.held) await this.detach();
   }
 
   /** Resolves when a dialog opens (immediately if one is open). */
@@ -157,32 +348,87 @@ export class CdpSession {
     return { promise, cancel: () => cb && this.dialogWaiters.delete(cb) };
   }
 
-  async handleDialog(accept: boolean, promptText?: string): Promise<void> {
-    await this.send('Page.handleJavaScriptDialog', { accept, ...(promptText !== undefined ? { promptText } : {}) });
-    this.dialog = null;
+  /**
+   * Answer the open dialog. closed: it was gone already. user-only: it is still open, but
+   * Chrome takes no answer from a debugger that attached after it opened.
+   */
+  async handleDialog(accept: boolean, promptText: string | undefined, by: ClosedDialog['closedBy']): Promise<'answered' | 'closed' | 'user-only'> {
+    const d = await this.current();
+    if (!d) return 'closed';
+    this.answeredBy = by;
+    try {
+      await this.send('Page.handleJavaScriptDialog', { accept, ...(promptText !== undefined ? { promptText } : {}) });
+    } catch (err) {
+      if (!/no dialog is showing/i.test(String(err))) throw err;
+      if (this.dialog !== d) return 'closed';
+      if (await this.responds()) {
+        if (this.dialog === d) this.closedUnseen();
+        return 'closed';
+      }
+      d.userOnly = true;
+      this.unsure = true;
+      this.save();
+      return 'user-only';
+    } finally {
+      this.answeredBy = 'user';
+    }
+    // The event usually came first.
+    if (this.dialog === d) this.noteClosed({ result: accept ? 'OK' : 'Cancel', ...(accept && promptText !== undefined ? { userInput: promptText } : {}), closedBy: by });
+    return 'answered';
   }
 
   async detach(): Promise<void> {
     if (!this.attached) return;
     this.attached = false;
     await chrome.debugger.detach({ tabId: this.tabId }).catch(() => {});
+    this.loseSight();
   }
 
   send: Send = async <R>(method: string, params?: object) => {
     if (!this.attached) await this.attach();
-    return (await chrome.debugger.sendCommand({ tabId: this.tabId }, method, params)) as R;
+    try {
+      return await this.command<R>(method, params);
+    } catch (err) {
+      if (!/debugger is not attached/i.test(String(err))) throw err;
+      // Detached without an event: attach again, once.
+      this.attached = false;
+      this.loseSight();
+      await this.attach();
+      return this.command<R>(method, params);
+    }
   };
+
+  private command: Send = async <R>(method: string, params?: object) => (await chrome.debugger.sendCommand({ tabId: this.tabId }, method, params)) as R;
 
   private onEvent(method: string, p: Record<string, unknown>): void {
     if (method === 'Page.javascriptDialogOpening') {
       const type = p.type as PageDialog['type'];
-      this.dialog = { type, message: String(p.message ?? ''), url: String(p.url ?? ''), ...(type === 'prompt' ? { defaultPrompt: String(p.defaultPrompt ?? '') } : {}) };
+      this.dialog = {
+        type,
+        message: String(p.message ?? ''),
+        url: String(p.url ?? ''),
+        at: Date.now(),
+        ...(type === 'prompt' ? { defaultPrompt: String(p.defaultPrompt ?? '') } : {}),
+        ...(this.lastAction ? { after: this.lastAction } : {}),
+      };
+      this.unsure = false;
+      this.opened.push(this.dialog);
+      this.save();
       for (const w of this.dialogWaiters) w(this.dialog);
       this.dialogWaiters.clear();
       return;
     }
     if (method === 'Page.javascriptDialogClosed') {
-      this.dialog = null;
+      const at = Date.now();
+      const closedBy = this.answeredBy;
+      const close = () => {
+        if (!this.dialog || this.dialog.at > at) return;
+        const input = this.dialog.type === 'prompt' && p.result === true ? { userInput: String(p.userInput ?? '') } : {};
+        this.noteClosed({ result: p.result === true ? 'OK' : 'Cancel', ...input, closedBy });
+      };
+      // The first event in a new worker: what it closes is still in storage.
+      if (this.dialog) close();
+      else void this.restore().then(close);
       return;
     }
     if (method === 'Input.dragIntercepted') {
@@ -316,6 +562,6 @@ export async function withDebugger<T>(tabId: number, fn: (send: Send) => Promise
   try {
     return await fn(s.send);
   } finally {
-    if (!wasAttached) await s.detach();
+    if (!wasAttached) await s.release();
   }
 }

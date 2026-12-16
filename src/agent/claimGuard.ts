@@ -17,11 +17,15 @@ export interface Evidence {
   tabsOpened: number;
   /** Successful calls per tool, without those that changed nothing. */
   tools: Record<string, number>;
+  /** Messages of the JavaScript dialogs that opened. */
+  dialogs: string[];
+  /** Typed or sent text that would run as script and open a dialog: the message expected, or null if it can't be told. */
+  payloads: (string | null)[];
   /** What actions typed and what their results showed: where a claimed name must appear. */
   seen: string;
 }
 
-export const noEvidence = (): Evidence => ({ tabsClosed: 0, tabsListed: false, acted: false, tabsOpened: 0, tools: {}, seen: '' });
+export const noEvidence = (): Evidence => ({ tabsClosed: 0, tabsListed: false, acted: false, tabsOpened: 0, tools: {}, dialogs: [], payloads: [], seen: '' });
 
 /** Tools whose success can back up "created", "sent", "uploaded"… */
 const EFFECT_TOOLS = new Set(['click', 'type', 'key_press', 'form_input', 'drag', 'upload_file', 'handle_dialog', 'download', 'run_js', 'record_gif', 'tabs_create']);
@@ -38,7 +42,43 @@ export function addEvidence(ev: Evidence, tool: string, result: { changed?: bool
   ev.tools[tool] = (ev.tools[tool] ?? 0) + 1;
   if (!EFFECT_TOOLS.has(tool)) return;
   ev.acted = true;
+  ev.payloads = [...ev.payloads, ...payloadsIn(call.args ?? {})].slice(-50);
   ev.seen = `${ev.seen}\n${JSON.stringify(call.args ?? {})}\n${result.content ?? ''}`.slice(-60_000);
+}
+
+const SCRIPT = /\b(?:alert|confirm|prompt)\b|<\w[^>]*\son\w+\s*=|<script|javascript:/i;
+
+/** The dialogs that script in these arguments would open. */
+export function payloadsIn(args: Record<string, unknown>): (string | null)[] {
+  const found: (string | null)[] = [];
+  const visit = (v: unknown, key = ''): void => {
+    if (v && typeof v === 'object') return Object.entries(v).forEach(([k, x]) => visit(x, k));
+    if (typeof v !== 'string' || key === 'reason') return;
+    let text = v;
+    try {
+      text = decodeURIComponent(v.replace(/\+/g, ' '));
+    } catch {
+      /* not URL-encoded */
+    }
+    const calls = [...text.matchAll(/\b(?:alert|confirm|prompt)\s*(?:\(|`)\s*(?:(['"`])([^'"`]*)\1?|(-?[\d.]+)\s*\)|[^)]*)/gi)];
+    for (const c of calls) found.push(c[2] ?? c[3] ?? null);
+    if (!calls.length && SCRIPT.test(text)) found.push(null);
+  };
+  visit(args);
+  return found;
+}
+
+const PAYLOAD = /\b(?:payloads?|xss|exploits?|cross-site scripting|script injection)\b/i;
+const FIRED = /\b(?:alert|confirm|dialog|pop-?up|payload|xss|exploit|injection|script)\b[^.!?]*\b(?:fired|worked|works|triggered|executed|ran|succeeded|successful|popped|confirmed)\b|\b(?:triggered|fired|executed|popped)\b[^.!?]*\b(?:alert|dialog|payload|xss|exploit)\b/i;
+const NOT_FIRED = /\b(?:not|never|no|without|failed|fails|would|could|should|might|may|will|whether|before|cannot)\b|n['’]t\b/i;
+
+/** Why "the payload worked" isn't shown by the dialogs of this task, or null if one of them fits. */
+export function unprovenPayload(ev: Evidence): string | null {
+  const seen = ev.dialogs.length ? `the only JavaScript dialogs in this task said ${titles([...new Set(ev.dialogs)])}` : '';
+  if (!seen) return 'no JavaScript dialog opened in this task, so nothing shows that the payload ran';
+  if (!ev.payloads.length) return `${seen}, and no tool call in this task entered a payload: the page opened them itself`;
+  if (ev.payloads.some((p) => p === null || ev.dialogs.includes(p))) return null;
+  return `${seen}, not ${titles([...new Set(ev.payloads as string[])])}: they are not from your payload`;
 }
 
 export interface OpenTabs {
@@ -70,6 +110,11 @@ export function unprovenClaim(text: string, ev: Evidence, open: OpenTabs, opts: 
     .replace(/`[^`\n]*`|"[^"\n]*"|“[^”\n]*”/g, 'it');
   for (const sentence of own.split(/(?<=[.!?])\s+|\n+/)) {
     if (NOT_A_CLAIM.test(sentence)) continue;
+    // Only where payloads are the subject: elsewhere "the alert fired" can be a fact on the page.
+    if (FIRED.test(sentence) && !NOT_FIRED.test(sentence) && !ev.tools.run_js && (ev.payloads.length > 0 || PAYLOAD.test(text))) {
+      const why = unprovenPayload(ev);
+      if (why) return why;
+    }
     if (/\btabs?\b/i.test(sentence) && CLOSED.test(sentence)) {
       if (ev.tabsClosed === 0) {
         const left = [...open.opened, ...open.unknown];

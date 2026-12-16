@@ -1,6 +1,9 @@
 import { category } from '../agent/risk';
 import { actionResult } from './actionResult';
-import { defineTool } from './types';
+import { defineTool, type ToolContext } from './types';
+
+/** The dialog an approval was asked for: only that one may be answered with it. */
+const approved = new WeakMap<ToolContext, number>();
 
 export default defineTool({
   name: 'handle_dialog',
@@ -13,9 +16,10 @@ export default defineTool({
     },
     required: ['action'],
   },
-  requiresApproval({ action }, ctx) {
-    const d = ctx.act.dialog();
-    if (!d || action === 'dismiss' || d.type === 'alert') return null;
+  async requiresApproval({ action }, ctx) {
+    const d = await ctx.act.currentDialog();
+    if (d) approved.set(ctx, d.at);
+    if (!d || d.userOnly || action === 'dismiss' || d.type === 'alert') return null;
     const cat = category(d.message);
     const summary = `Click OK on the page's ${d.type} dialog: "${d.message}"`;
     // `dialog`: an approved click that opened this confirm also covers answering it.
@@ -23,8 +27,10 @@ export default defineTool({
     return { reason: 'change', level: 'change', summary, dialog: d.message };
   },
   async execute({ action, text }, ctx) {
-    const o = await ctx.act.handleDialog(action === 'accept', text);
+    const o = await ctx.act.handleDialog(action === 'accept', text, approved.get(ctx));
+    const line = o.observation.split('\n')[0] ?? '';
+    if (o.info) return { ...actionResult(line, o), summary: line.split('. It was opened')[0] };
     if (!o.dispatched) return { ok: false, error: { code: 'UNKNOWN', message: o.observation } };
-    return actionResult(o.observation.split('\n')[0] ?? 'Handled the dialog.', o);
+    return actionResult(line || 'Handled the dialog.', o);
   },
 });

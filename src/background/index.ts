@@ -2,6 +2,7 @@ import { createProvider } from '../providers';
 import { toLPError } from '../shared/errors';
 import { CHAT_PORT, isRpcRequest, type RpcRequest, type RpcResponse, type WorkerToPanel } from '../shared/messages';
 import { getSettings } from '../shared/settings';
+import { CdpSession } from './cdp';
 import { handleChatPort, isBusy, stopAll } from './chatSession';
 import './contextMenu';
 import { watchTabs } from '../agent/tabRegistry';
@@ -13,6 +14,7 @@ import { runSchedule } from './scheduler';
 import type { RecordedStep } from '../shared/recordings';
 
 watchTabs();
+CdpSession.listen();
 watchDefaultModel(isBusy);
 
 const panelPorts = new Set<chrome.runtime.Port>();

@@ -1,7 +1,8 @@
 import { describeChange, type Observed } from '../agent/verify';
 import { WebHandError } from '../shared/errors';
 import type { ElementInfo, HitTestResult, PageSnapshot, PageState, Point, TableData } from '../shared/pageProtocol';
-import { CdpSession, type PageDialog } from './cdp';
+import { alreadyClosed, describeDialog, type ClosedDialog, type PageDialog } from '../shared/dialogs';
+import { CdpSession } from './cdp';
 import { getShotMapping, imageToPage } from './coords';
 import { parseCombo } from './keys';
 import { sendToTab } from './page';
@@ -16,6 +17,8 @@ export interface ActionOutcome {
   dispatched: boolean;
   /** Tabs this action opened (window.open, target=_blank, "open in Word"…). */
   newTabs?: OpenedTab[];
+  /** Nothing was done and nothing went wrong: the observation is news. */
+  info?: boolean;
 }
 
 export interface OpenedTab {
@@ -42,17 +45,6 @@ export interface UploadFile {
   data: string;
 }
 
-export function describeDialog(d: PageDialog): string {
-  const kind = d.type === 'beforeunload' ? '"Leave this page?" (beforeunload)' : d.type;
-  return [
-    `A JavaScript ${kind} dialog is open${d.message ? `: "${d.message}"` : ''}.`,
-    d.type === 'prompt' ? `It asks for text (default "${d.defaultPrompt ?? ''}").` : '',
-    'The page is frozen until it is handled: call handle_dialog with action "accept" or "dismiss".',
-  ]
-    .filter(Boolean)
-    .join(' ');
-}
-
 export interface ActionDriver {
   info(ref: number): Promise<ElementInfo>;
   focusedInfo(): Promise<ElementInfo | null>;
@@ -69,7 +61,16 @@ export interface ActionDriver {
   drag(from: ClickTarget, to: ClickTarget): Promise<ActionOutcome>;
   /** The JavaScript dialog currently blocking the page, if any. */
   dialog(): PageDialog | null;
-  handleDialog(accept: boolean, text?: string): Promise<ActionOutcome>;
+  /** The same, after checking that a dialog from before a restart is still there. */
+  currentDialog(): Promise<PageDialog | null>;
+  /** expected: the dialog the user approved (its `at`); another one is not answered. */
+  handleDialog(accept: boolean, text?: string, expected?: number): Promise<ActionOutcome>;
+  /** Resolves when the open dialog is closed, by whoever. */
+  dialogClosed(): Promise<void>;
+  /** Dialogs opened, and closed by the user, since the last call. */
+  dialogNews(): { opened: PageDialog[]; closed: ClosedDialog[] };
+  /** What the agent does next, named in reports of dialogs that open after it. */
+  startAction(label: string): void;
   setFiles(ref: number, files: UploadFile[]): Promise<ActionOutcome>;
   /**
    * What is at x/y. Coordinates are pixels in the latest screenshot (mapped to page CSS px
@@ -86,8 +87,8 @@ export interface ActionDriver {
   table(ref?: number): Promise<TableData>;
   /** Hide the visible cursor (end of task). */
   hideCursor(): Promise<void>;
-  /** Release the debugger (end of task). */
-  dispose(): Promise<void>;
+  /** End of task: clean up, then release the debugger. Waits for an open dialog to close, without blocking. */
+  dispose(cleanup?: () => Promise<void>): Promise<void>;
 }
 
 const sleep = (ms: number, signal?: AbortSignal) =>
@@ -110,6 +111,7 @@ async function waitForLoad(tabId: number, timeoutMs: number, signal: AbortSignal
 export function createActionDriver(tabId: number, opts: DriverOptions): ActionDriver {
   const { signal } = opts;
   const session = CdpSession.get(tabId);
+  session.hold();
   /** null = not tried yet; string = why we fell back to page events. */
   let fallbackReason: string | null | undefined;
 
@@ -117,31 +119,7 @@ export function createActionDriver(tabId: number, opts: DriverOptions): ActionDr
     const t = await chrome.tabs.get(tabId);
     return t as chrome.tabs.Tab & { id: number };
   };
-  /**
-   * Talk to the content script, but never hang: a JavaScript dialog freezes the page
-   * (and the content script with it), so race every request against dialogs and a timeout.
-   */
-  const send = async <T>(req: Parameters<typeof sendToTab>[1], timeoutMs = 20_000): Promise<T> => {
-    if (session.dialog) throw new WebHandError({ code: 'UNKNOWN', message: describeDialog(session.dialog) });
-    const t = await tab();
-    const watch = session.attached ? session.nextDialog() : null;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await Promise.race([
-        sendToTab<T>(t, req),
-        ...(watch ? [watch.promise.then((d): never => { throw new WebHandError({ code: 'UNKNOWN', message: describeDialog(d) }); })] : []),
-        new Promise<never>((_, rej) => {
-          timer = setTimeout(
-            () => rej(new WebHandError({ code: 'UNKNOWN', message: 'The page did not respond within 20 s. It may be frozen by a dialog or busy; ask the user to check the tab.' })),
-            timeoutMs,
-          );
-        }),
-      ]);
-    } finally {
-      watch?.cancel();
-      clearTimeout(timer);
-    }
-  };
+  const send = async <T>(req: Parameters<typeof sendToTab>[1], timeoutMs?: number): Promise<T> => sendToTab<T>(await tab(), req, timeoutMs);
 
   /** Trusted input via CDP when possible; remembers why not, once. */
   const trusted = async (): Promise<CdpSession | null> => {
@@ -390,7 +368,7 @@ export function createActionDriver(tabId: number, opts: DriverOptions): ActionDr
 
     async wait(o) {
       if (o.text !== undefined || o.selector !== undefined) {
-        const found = await send<boolean>({ type: 'page/waitFor', text: o.text, selector: o.selector, timeoutMs: Math.min(o.ms ?? 10_000, 30_000) });
+        const found = await send<boolean>({ type: 'page/waitFor', text: o.text, selector: o.selector, timeoutMs: Math.min(o.ms ?? 10_000, 30_000) }, 35_000);
         const what = o.text !== undefined ? `text "${o.text}"` : `selector ${o.selector}`;
         return found ? `Found ${what}.` : `Timed out: ${what} did not appear.`;
       }
@@ -422,15 +400,36 @@ export function createActionDriver(tabId: number, opts: DriverOptions): ActionDr
       }),
 
     dialog: () => session.dialog,
+    currentDialog: () => session.current(),
+    dialogClosed: () => session.whenClosed(),
+    dialogNews: () => ({ opened: session.takeOpened(), closed: session.takeClosed() }),
+    startAction: (label) => {
+      session.lastAction = label;
+    },
 
-    async handleDialog(accept, text) {
-      const d = session.dialog;
-      if (!d) return { observation: 'No dialog is open.', changed: false, after: null, dispatched: false };
-      await session.handleDialog(accept, text);
+    async handleDialog(accept, text, expected) {
+      const refused = (observation: string): ActionOutcome => ({ observation, changed: false, after: null, dispatched: false });
+      const tell = async (): Promise<ActionOutcome> => {
+        const d = session.dialog;
+        if (d) return refused(describeDialog(d));
+        await session.attach().catch(() => {});
+        if (session.attached && !(await session.responds())) {
+          return refused('The page does not respond. A dialog may have opened before WebHand was attached; Chrome lets only the user answer it. Ask the user with ask_user to look at the page, then continue.');
+        }
+        const last = session.lastDialog;
+        if (!last) return refused('No dialog is open, and none has been seen in this tab.');
+        session.takeClosed(); // this result is the news
+        const after = await observe().catch(() => null);
+        return { observation: alreadyClosed(last), changed: false, after: after?.snapshot ?? null, dispatched: false, info: true };
+      };
+      const d = await session.current();
+      if (!d) return tell();
+      if (expected !== undefined && d.at !== expected) return refused(`Nothing was answered: the dialog you meant is closed, and another one opened. ${describeDialog(d)}`);
+      if ((await session.handleDialog(accept, text, 'agent')) !== 'answered') return tell();
+      const what = `${accept ? 'Accepted' : 'Dismissed'} the ${d.type} dialog "${d.message}"${text !== undefined && d.type === 'prompt' && accept ? ` with "${text}"` : ''}.`;
       const notes = await settle();
       const after = await observe().catch(() => null);
-      const what = `${accept ? 'Accepted' : 'Dismissed'} the ${d.type} dialog "${d.message}"${text !== undefined && d.type === 'prompt' && accept ? ` with "${text}"` : ''}.`;
-      return { observation: [what, ...notes].join('\n'), changed: true, after: after?.snapshot ?? null, dispatched: true };
+      return { observation: [what, ...notes, ...(session.dialog ? [describeDialog(session.dialog)] : [])].join('\n'), changed: true, after: after?.snapshot ?? null, dispatched: true };
     },
 
     setFiles: (ref, files) =>
@@ -451,6 +450,6 @@ export function createActionDriver(tabId: number, opts: DriverOptions): ActionDr
       await send({ type: 'page/cursor', op: 'hide' }).catch(() => {});
     },
 
-    dispose: () => session.detach(),
+    dispose: (cleanup) => session.release(cleanup),
   };
 }

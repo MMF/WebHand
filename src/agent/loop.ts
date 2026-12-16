@@ -8,9 +8,10 @@ import { CreationGuard } from './creationGuard';
 import { GifRecorder } from '../background/gifRecorder';
 import { acceptsImages, createLooker, type Looker } from './vision';
 import { CURSOR_MS } from '../shared/settings';
-import { waitForApproval } from '../background/approvals';
+import { answerApproval, waitForApproval } from '../background/approvals';
 import { activeTab, isRestrictedUrl } from '../background/page';
 import { toDataUrl } from '../background/images';
+import { describeClosed, describeDialog, type ClosedDialog } from '../shared/dialogs';
 import { RETRY, type ApprovalPrompt, type PageContextView, type ToolCallView } from '../shared/chat';
 import { WebHandError, toLPError, type LPError } from '../shared/errors';
 import type { WorkerToPanel } from '../shared/messages';
@@ -342,9 +343,13 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
   const creations = new CreationGuard();
   const notes: string[] = state.notes ?? [];
   const gif = new GifRecorder();
-  const evidence: Evidence = state.evidence ?? noEvidence();
+  const evidence: Evidence = { ...noEvidence(), ...state.evidence };
+  /** Dialogs closed before this task (or its last saved step) are not news. */
+  const since = state.updatedAt;
   /** A claim no tool result backs up is sent back once, then shown with a warning. */
   let claimReturned = false;
+  /** Dialogs the user closed that the model hasn't been told about. */
+  const pendingClosed: ClosedDialog[] = [];
   /** Scheduled run: done came without the answer the user is waiting for; asked for once. */
   let answerRequested = false;
   /** done came without a usable actions_claimed; asked for once. */
@@ -354,7 +359,10 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     const titles = (owner: 'opened' | 'unknown') => owned.filter((t) => t.owner === owner).map((t) => t.title || t.url);
     return { opened: titles('opened'), unknown: titles('unknown') };
   };
-  const unproven = async (text: string, report: boolean): Promise<string | null> => unprovenClaim(text, evidence, await openTabs(), { report });
+  const unproven = async (text: string, report: boolean): Promise<string | null> => {
+    noteDialogs();
+    return unprovenClaim(text, evidence, await openTabs(), { report });
+  };
   /** Check the actions an answer claims, in any language; asks the model to list them if it didn't. */
   const unprovenActions = async (text: string, listed: readonly Claim[] = []): Promise<string | null> => {
     let claims: readonly Claim[] | null = listed;
@@ -394,6 +402,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
         limits.loaded = (await provider.loaded?.(input.model, AbortSignal.timeout(3000)))?.contextLength;
         budget = effectiveContext(limits);
       }
+      await reportDialogs();
       await checkForInjection();
       // Only the newest page outline stays in full: older ones shrink to their summary.
       const latestPage = state.pageStateIds.at(-1);
@@ -536,6 +545,44 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     if (left.length) send({ type: 'task/tabs', requestId, open: left.map(({ title, url }) => ({ title, url })) });
   }
 
+  /** A note from WebHand in a message: before the user's request, or at the end of a tool result. */
+  function addNote(m: ChatMessage, note: string): void {
+    const ask = m.content.lastIndexOf('\n\nUser request: ');
+    m.content = ask >= 0 ? `${m.content.slice(0, ask)}\n\n${note}${m.content.slice(ask)}` : `${m.content}\n\n${note}`;
+  }
+
+  /** Collect what happened with dialogs; returns those the user closed. */
+  function noteDialogs(): ClosedDialog[] {
+    const closed: ClosedDialog[] = [];
+    for (const { act } of env.tabs?.used() ?? []) {
+      const news = act.dialogNews();
+      evidence.dialogs = [...evidence.dialogs, ...news.opened.map((d) => d.message)].slice(-50);
+      closed.push(...news.closed.filter((c) => c.at >= since));
+    }
+    pendingClosed.push(...closed);
+    return pendingClosed;
+  }
+
+  /** Tell the model at once when the user answered a dialog, or when one opened while it was thinking. */
+  async function reportDialogs(): Promise<void> {
+    const last = messages.at(-1);
+    if (!env.tabs || !last || last.role === 'assistant') return;
+    const open = await env.tabs.drv().act.currentDialog();
+    const notes = noteDialogs()
+      .splice(0)
+      .map((c) => describeClosed(c, !open));
+    if (open) {
+      const text = describeDialog(open);
+      if (!last.content.includes(text)) notes.push(text);
+    }
+    if (!notes.length) return;
+    const note = `[WebHand: ${notes.join('\n')}]`;
+    addNote(last, note);
+    // The short form of this result is what stays in the conversation later.
+    const short = last.toolCallId ? summaries.get(last.toolCallId) : undefined;
+    if (last.toolCallId && short !== undefined) summaries.set(last.toolCallId, `${short}\n${note}`);
+  }
+
   /** Page text that gives orders: tell the model (outside the page's block) and the user, once. */
   async function checkForInjection(): Promise<void> {
     const from = inspected;
@@ -545,8 +592,7 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
       const text = m.role === 'assistant' ? null : findInjection(m.content);
       if (!text) continue;
       injected = true;
-      const ask = m.content.lastIndexOf('\n\nUser request: ');
-      m.content = ask >= 0 ? `${m.content.slice(0, ask)}\n\n${INJECTION_NOTE}${m.content.slice(ask)}` : `${m.content}\n\n${INJECTION_NOTE}`;
+      addNote(m, INJECTION_NOTE);
       const tab = await env.tabs?.drv().page.getTab().catch(() => null);
       send({ type: 'task/injection', requestId, site: siteKey(tab?.url) ?? '', text });
       return;
@@ -869,6 +915,14 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
         };
         send({ type: 'chat/tool', requestId, tool: { ...view, status: 'awaiting-approval', approval } });
         if (req.targetRef !== undefined) await page.highlight([req.targetRef], 'Waiting for your approval', 0).catch(() => {});
+        // The user may answer the dialog itself instead: then there is nothing left to approve.
+        let moot = false;
+        if (tool.name === 'handle_dialog') {
+          void act.dialogClosed().then(() => {
+            moot = true;
+            answerApproval(viewId, { decision: 'approve' });
+          });
+        }
         const { decision, file } = await waitForApproval(viewId, signal);
         if (file) ctx.approvedFile = file;
         await page.clearHighlight().catch(() => {});
@@ -878,11 +932,15 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
           send({ type: 'chat/tool', requestId, tool: { ...view, status: 'denied', approval, error } });
           return { ok: false, error };
         }
-        // Default scope: this one action. The wider scope is the explicit second button.
-        if (decision === 'approve-task' && taskScope) allowSimilar.add(similarKey);
-        // Tab approvals have no confirmation dialog on the page to cover.
-        if (req.level === 'sensitive' && req.reason !== 'tab-limit' && req.reason !== 'close-tabs') grant = { category: req.reason, site, summary: req.summary, remaining: 1 };
-        note = decision === 'approve-task' && taskScope ? (req.reason === 'tab-limit' ? 'Approved; more tabs allowed for this task' : `Approved; similar actions on ${site} allowed for this task`) : 'Approved by you (this action only)';
+        if (moot) {
+          note = 'You answered the dialog yourself';
+        } else {
+          // Default scope: this one action. The wider scope is the explicit second button.
+          if (decision === 'approve-task' && taskScope) allowSimilar.add(similarKey);
+          // Tab approvals have no confirmation dialog on the page to cover.
+          if (req.level === 'sensitive' && req.reason !== 'tab-limit' && req.reason !== 'close-tabs') grant = { category: req.reason, site, summary: req.summary, remaining: 1 };
+          note = decision === 'approve-task' && taskScope ? (req.reason === 'tab-limit' ? 'Approved; more tabs allowed for this task' : `Approved; similar actions on ${site} allowed for this task`) : 'Approved by you (this action only)';
+        }
         send({ type: 'chat/tool', requestId, tool: { ...view, note } });
       }
     }
@@ -894,6 +952,8 @@ async function runSteps(state: TaskState, env: Env, signal: AbortSignal, send: S
     try {
       if (signal.aborted) throw stoppedError();
       const openedBefore = tabs.opened;
+      // Waiting isn't what makes a page open a dialog: keep the action before it.
+      if (isAction && tool.name !== 'wait') act.startAction(`${call.name} ${briefArgs(call.arguments)}`.trim());
       result = await tool.execute(args.value, ctx);
       if (result.ok && result.final && unconfirmedDone) result.final.unconfirmed = true;
       if (result.ok) addEvidence(evidence, tool.name, result, { args: args.value, openedTabs: tabs.opened - openedBefore });

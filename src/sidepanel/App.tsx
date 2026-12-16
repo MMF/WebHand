@@ -14,7 +14,9 @@ import { ErrorCallout } from '../ui/ErrorCallout';
 import { Composer } from './components/Composer';
 import { CommunityNotice } from './components/CommunityNotice';
 import { Header } from './components/Header';
+import { DialogCard } from './components/DialogCard';
 import { MessageView } from './components/MessageView';
+import { useOpenDialogs } from './hooks/useOpenDialogs';
 import { useChat } from './hooks/useChat';
 import { useModels } from './hooks/useModels';
 import { useModelStatus } from './hooks/useModelStatus';
@@ -41,6 +43,7 @@ export function App() {
   const { settings, models, info, error, loading, refresh, selectModel } = useModels();
   const chat = useChat();
   const { messages, busy, send, stop, clear, answer, answerUser, interrupted, resume, dismissInterrupted, closeTabs, keepTabs } = chat;
+  const dialogs = useOpenDialogs();
   const shortcuts = useShortcuts();
   const recording = useRecordingState();
   const [showHistory, setShowHistory] = useState(false);
@@ -197,6 +200,9 @@ export function App() {
         )}
         {messages.map((m) => (
           <MessageView key={m.id} m={m} handlers={handlers} busy={busy} />
+        ))}
+        {dialogs.map((d) => (
+          <DialogCard key={`${d.tabId}:${d.at}`} dialog={d} onAnswer={(accept, text) => chat.answerDialog(d.tabId, d.at, accept, text)} />
         ))}
       </div>
       <Composer

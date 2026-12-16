@@ -27,6 +27,12 @@ export function stopAll(): number {
   return n;
 }
 
+async function answerDialog({ tabId, at, accept, text }: { tabId: number; at: number; accept: boolean; text?: string }): Promise<void> {
+  const session = CdpSession.get(tabId);
+  // Never answer a newer dialog than the one the user was looking at.
+  if ((await session.current())?.at === at) await session.handleDialog(accept, text, 'user');
+}
+
 export function handleChatPort(port: chrome.runtime.Port): void {
   const mine = new Set<string>();
   let connected = true;
@@ -75,6 +81,9 @@ export function handleChatPort(port: chrome.runtime.Port): void {
         return;
       case 'user/answer':
         answerUser(msg.questionId, msg.answer);
+        return;
+      case 'dialog/answer':
+        void answerDialog(msg).catch((err: unknown) => console.warn('[WebHand] could not answer the dialog:', err));
         return;
       case 'chat/start': {
         const { type: _type, ...input } = msg;

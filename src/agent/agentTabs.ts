@@ -129,6 +129,11 @@ export class AgentTabSet implements AgentTabs {
     if (t?.groupId === -1) await this.group(id);
   }
 
+  /** Every tab this task has worked in. */
+  used(): { id: number; act: ActionDriver }[] {
+    return [...this.drivers].map(([id, d]) => ({ id, act: d.act }));
+  }
+
   async waitForLoad(tabId: number): Promise<void> {
     const until = Date.now() + 15_000;
     while (Date.now() < until) {
@@ -211,17 +216,22 @@ export class AgentTabSet implements AgentTabs {
   /** End of task: glow and cursor off, debugger detached everywhere. The tabs stay open. */
   async dispose(): Promise<void> {
     for (const [id, d] of this.drivers) {
-      await d.act.hideCursor().catch(() => {});
-      await d.page.clearHighlight().catch(() => {});
-      // resize_window lasts for the task only.
-      const s = CdpSession.get(id);
-      if (s.emulating && s.attached) {
-        await s.send('Emulation.clearDeviceMetricsOverride').catch(() => {});
-        await s.send('Emulation.setTouchEmulationEnabled', { enabled: false }).catch(() => {});
-        s.emulating = false;
-      }
-      if (this.marked.has(id)) await markAgentTab(id, false);
-      await d.act.dispose().catch(() => {});
+      const marked = this.marked.has(id);
+      // With a dialog open the page can't answer: this then runs when the dialog is closed.
+      await d.act
+        .dispose(async () => {
+          await d.act.hideCursor().catch(() => {});
+          await d.page.clearHighlight().catch(() => {});
+          // resize_window lasts for the task only.
+          const s = CdpSession.get(id);
+          if (s.emulating && s.attached) {
+            await s.send('Emulation.clearDeviceMetricsOverride').catch(() => {});
+            await s.send('Emulation.setTouchEmulationEnabled', { enabled: false }).catch(() => {});
+            s.emulating = false;
+          }
+          if (marked) await markAgentTab(id, false);
+        })
+        .catch(() => {});
     }
     this.marked.clear();
     liveTasks.delete(this.opts.task.id);

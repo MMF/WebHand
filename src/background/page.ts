@@ -1,7 +1,8 @@
 import { WebHandError } from '../shared/errors';
 import type { ContentRequest, ContentResponse, PageSnapshot, PageText, Rect, ScrollPos, SnapshotOptions } from '../shared/pageProtocol';
 import type { PageDriver, ScreenshotOptions, ScreenshotResult } from '../tools/types';
-import { withDebugger } from './cdp';
+import { describeDialog, type PageDialog } from '../shared/dialogs';
+import { CdpSession, withDebugger } from './cdp';
 import { clampToViewport, getShotMapping, imageBoxToPage, mappingFor, setShotMapping, toDeviceCrop, type Box } from './coords';
 import { blobFromDataUrl, bytesFromBase64, encodeJpeg } from './images';
 
@@ -63,8 +64,38 @@ function recordRefMax(tabId: number, max: number | undefined): void {
   void chrome.storage.session.set({ [`refmax/${tabId}`]: max }).catch(() => {});
 }
 
-export async function sendToTab<T>(tab: chrome.tabs.Tab & { id: number }, req: ContentRequest): Promise<T> {
+/**
+ * Ask the content script, but never hang: a JavaScript dialog freezes the page and the
+ * content script with it, so every request races against dialogs and a timeout.
+ */
+export async function sendToTab<T>(tab: chrome.tabs.Tab & { id: number }, req: ContentRequest, timeoutMs = 20_000): Promise<T> {
   if (isRestrictedUrl(tab.url)) throw restricted(tab.url);
+  const session = CdpSession.get(tab.id);
+  const blocked = (d: PageDialog) => new WebHandError({ code: 'UNKNOWN', message: describeDialog(d) });
+  const open = await session.current();
+  if (open) throw blocked(open);
+  const watch = session.nextDialog();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      ask<T>(tab, req),
+      watch.promise.then((d): never => {
+        throw blocked(d);
+      }),
+      new Promise<never>((_, rej) => {
+        timer = setTimeout(
+          () => rej(new WebHandError({ code: 'UNKNOWN', message: `The page did not respond within ${Math.round(timeoutMs / 1000)} s. It may be frozen by a dialog or busy; ask the user to check the tab.` })),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    watch.cancel();
+    clearTimeout(timer);
+  }
+}
+
+async function ask<T>(tab: chrome.tabs.Tab & { id: number }, req: ContentRequest): Promise<T> {
   if (req.type === 'page/snapshot') req = { ...req, options: { ...req.options, refBase: await refBaseFor(tab.id) } };
   let res: ContentResponse<T> | undefined;
   try {
@@ -122,6 +153,8 @@ export function createPageDriver(tabId: number, opts: { maxWidth: number }): Pag
       await send({ type: 'page/clearHighlight' });
     },
     async screenshot(o: ScreenshotOptions): Promise<ScreenshotResult> {
+      const dialog = await CdpSession.get(tabId).current();
+      if (dialog) throw new WebHandError({ code: 'UNKNOWN', message: describeDialog(dialog) });
       let note: string | undefined;
       const coordsNote = (img: { width: number; height: number }) =>
         `Coordinates: x/y you pass to click, drag or zoom are pixels in this ${img.width}×${img.height} image.`;

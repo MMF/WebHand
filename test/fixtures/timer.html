@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Timer</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 16px; }
+</style>
+</head>
+<body>
+<h1>Timer</h1>
+<!-- The page's own confirm, some time after the click: never proof that typed text ran. -->
+<button id="create">Create timer</button>
+<label>Seconds <input id="seconds" value="3" /></label>
+<button id="ask">Ask me</button>
+<div id="status" role="status">No timer</div>
+<script>
+  const status = document.getElementById('status');
+  document.getElementById('create').onclick = () => {
+    status.textContent = 'Timer running';
+    setTimeout(() => (status.textContent = confirm('Time is up!') ? 'Restarted' : 'Finished'), 1500);
+  };
+  document.getElementById('ask').onclick = () => (status.textContent = `Answer: ${prompt('Your name?', 'Ann')}`);
+</script>
+</body>
+</html>

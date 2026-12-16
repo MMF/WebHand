@@ -224,6 +224,8 @@ export function useChat() {
   );
   const answerUser = useCallback((questionId: string, text: string) => post({ type: 'user/answer', questionId, answer: text }), [post]);
 
+  const answerDialog = useCallback((tabId: number, at: number, accept: boolean, text?: string) => post({ type: 'dialog/answer', tabId, at, accept, ...(text !== undefined ? { text } : {}) }), [post]);
+
   /** Close the tabs a finished task left open; the worker answers with what really closed. */
   const closeTabs = useCallback((requestId: string) => post({ type: 'tabs/close', requestId }), [post]);
   const keepTabs = useCallback((requestId: string) => patch(requestId, (m) => (m.openedTabs ? { ...m, openedTabs: { ...m.openedTabs, kept: true } } : m)), [patch]);
@@ -294,6 +296,7 @@ export function useChat() {
     loaded,
     answer,
     answerUser,
+    answerDialog,
     closeTabs,
     keepTabs,
     interrupted,
