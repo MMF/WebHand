@@ -57,8 +57,11 @@ export interface FakeOllama {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const THINKING = { values: [false, 'low', 'medium', 'high', 'xhigh', 'max'], default: 'high' };
 
-/** `alias`: list the agent model under a realistic name (for README screenshots). */
-export async function startFakeOllama(port = 0, opts: { alias?: string } = {}): Promise<FakeOllama> {
+/**
+ * `alias`: list the agent model under a realistic name (for README screenshots).
+ * `solo`: list only that model, as one without vision.
+ */
+export async function startFakeOllama(port = 0, opts: { alias?: string; solo?: boolean } = {}): Promise<FakeOllama> {
   const agentName = opts.alias ?? 'fake-agent:8b';
   let strict = false;
   let loaded = { context_length: 32768, runner: 'llamacpp' };
@@ -113,8 +116,12 @@ export async function startFakeOllama(port = 0, opts: { alias?: string } = {}): 
       json(200, {
         models: [
           { name: agentName, model: agentName, size: 5_000_000_000, details: { parameter_size: '8B', quantization_level: 'Q4_K_M', family: 'fake' } },
-          { name: 'fake-vision:7b', model: 'fake-vision:7b', size: 6_000_000_000, details: { parameter_size: '7B' } },
-          { name: 'fake-other:8b', model: 'fake-other:8b', size: 5_000_000_000, details: { parameter_size: '8B' } },
+          ...(opts.solo
+            ? []
+            : [
+                { name: 'fake-vision:7b', model: 'fake-vision:7b', size: 6_000_000_000, details: { parameter_size: '7B' } },
+                { name: 'fake-other:8b', model: 'fake-other:8b', size: 5_000_000_000, details: { parameter_size: '8B' } },
+              ]),
         ],
       });
       return;
@@ -133,7 +140,7 @@ export async function startFakeOllama(port = 0, opts: { alias?: string } = {}): 
         200,
         model.includes('vision')
           ? { capabilities: ['completion', 'vision'], model_info: { 'fake.context_length': 32768 } }
-          : { capabilities: ['completion', 'tools', 'thinking', 'vision'], thinking: THINKING, model_info: { 'fake.context_length': 32768 } },
+          : { capabilities: ['completion', 'tools', 'thinking', ...(opts.solo ? [] : ['vision'])], thinking: THINKING, model_info: { 'fake.context_length': 32768 } },
       );
       return;
     }

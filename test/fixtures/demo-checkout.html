@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Checkout - Northwind Goods</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; color: #1f2937; background: #f8fafc; }
+  header { padding: 14px 28px; background: #1e293b; color: white; font-size: 17px; font-weight: 700; }
+  main { max-width: 620px; padding: 24px 28px; }
+  h1 { font-size: 22px; margin: 0 0 14px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: #6b7280; margin: 0 0 8px; }
+  section { background: white; border: 1px solid #e5e7eb; border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 9px 0; border-bottom: 1px solid #f1f5f9; }
+  td:last-child { text-align: right; }
+  tr:last-child td { border: 0; font-weight: 700; font-size: 16px; padding-bottom: 0; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  p { margin: 0; }
+  button { width: 100%; margin-top: 4px; padding: 13px; border: 0; border-radius: 8px; background: #1e293b; color: white; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+</style>
+</head>
+<body>
+<header>◆ Northwind Goods</header>
+<main>
+  <h1>Checkout</h1>
+  <section>
+    <h2>Order summary</h2>
+    <table aria-label="Order summary">
+      <tr><td>Mechanical keyboard</td><td>1</td><td>$129.00</td></tr>
+      <tr><td>USB-C cable</td><td>2</td><td>$18.00</td></tr>
+      <tr><td>Total</td><td></td><td>$147.00</td></tr>
+    </table>
+  </section>
+  <div class="two"><section><h2>Deliver to</h2><p>Alex Sample, 1 Example Street</p></section>
+  <section><h2>Pay with</h2><p>Card on file</p></section></div>
+  <form onsubmit="event.preventDefault()"><button type="submit">Place order ($147.00)</button></form>
+</main>
+</body>
+</html>

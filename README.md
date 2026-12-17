@@ -2,6 +2,8 @@
 
 **A browser agent for Chrome that runs on your own model: local by default.**
 
+**[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/webhand/bdnfhhokellgbkmlimmbghabpbjibhdc)**
+
 ![WebHand opening a folder: the model clicks, WebHand checks the result and reports back](docs/images/demo.gif)
 
 WebHand lives in Chrome's side panel. Ask it about the page you're on, or tell it what to do
@@ -91,8 +93,13 @@ neutral demo pages and a scripted model.
 
 ## Quick start
 
-Requirements: Node 20+, Chrome (or Chromium, Edge, Brave), and a local model server or an
-API key for a hosted one.
+You need Chrome (or Chromium, Edge, Brave) and a local model server or an API key for a
+hosted one.
+
+**From the store:** [install WebHand](https://chromewebstore.google.com/detail/webhand/bdnfhhokellgbkmlimmbghabpbjibhdc),
+click its toolbar icon, and pick your model on the settings page that opens.
+
+**From source** (Node 20+):
 
 ```sh
 git clone https://github.com/MMF/WebHand.git
@@ -106,8 +113,12 @@ npm run build
 3. Click the WebHand toolbar icon to open the side panel. The settings page opens on first
    run to pick your model.
 
-The extension ID is pinned by the `key` in `extension-key.json`, so it is always
-**`caagdkfkiinfockkpbipchehohbgaclp`**, wherever `dist/` is loaded from.
+Some setup steps need the extension ID:
+
+| Copy | Extension ID |
+|---|---|
+| Chrome Web Store | `bdnfhhokellgbkmlimmbghabpbjibhdc` |
+| Built from source (pinned by `extension-key.json`) | `caagdkfkiinfockkpbipchehohbgaclp` |
 
 ## Model setup
 
@@ -128,17 +139,18 @@ links you to the fix.
 | Windows | `setx OLLAMA_ORIGINS "chrome-extension://*"`, then restart Ollama from the tray |
 | Linux (systemd) | `sudo systemctl edit ollama.service`, add `[Service]` and `Environment="OLLAMA_ORIGINS=chrome-extension://*"`, then `sudo systemctl daemon-reload && sudo systemctl restart ollama` |
 
-To allow only WebHand instead of every extension, use
-`OLLAMA_ORIGINS="chrome-extension://caagdkfkiinfockkpbipchehohbgaclp"`.
+To allow only WebHand instead of every extension, use its ID (see [Quick start](#quick-start)).
+For the store copy: `OLLAMA_ORIGINS="chrome-extension://bdnfhhokellgbkmlimmbghabpbjibhdc"`.
 
 On macOS the setting is forgotten at every reboot. To make it permanent, run
 [`scripts/setup-ollama-macos.sh`](scripts/setup-ollama-macos.sh):
 
 ```bash
-bash scripts/setup-ollama-macos.sh               # --uninstall to undo
+bash scripts/setup-ollama-macos.sh --id bdnfhhokellgbkmlimmbghabpbjibhdc   # store copy
+bash scripts/setup-ollama-macos.sh                                         # built from source
 ```
 
-It installs a LaunchAgent in your account that allows WebHand and then opens Ollama at each
+`--uninstall` undoes it. It installs a LaunchAgent in your account that allows WebHand and then opens Ollama at each
 login. Afterwards, remove Ollama from **System Settings → General → Login Items**, or it may
 start before the setting is in place.
 

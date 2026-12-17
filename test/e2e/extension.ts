@@ -4,11 +4,12 @@ import { fileURLToPath } from 'node:url';
 const DIST = fileURLToPath(new URL('../../dist', import.meta.url));
 
 /** Chromium with the built extension, on a profile folder ('' = temporary). */
-export const launchExtension = (userDataDir: string, launchArgs: string[] = [], realViewport = false): Promise<BrowserContext> =>
+export const launchExtension = (userDataDir: string, launchArgs: string[] = [], realViewport = false, deviceScaleFactor?: number): Promise<BrowserContext> =>
   chromium.launchPersistentContext(userDataDir, {
     channel: 'chromium',
     args: [`--disable-extensions-except=${DIST}`, `--load-extension=${DIST}`, ...launchArgs],
     ...(realViewport ? { viewport: null } : {}),
+    ...(deviceScaleFactor ? { deviceScaleFactor } : {}),
   });
 
 /** Fixtures: a Chromium context with the built extension loaded, and its id. */
