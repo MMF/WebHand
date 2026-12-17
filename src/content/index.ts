@@ -37,7 +37,8 @@ if (!g.__webhandContent) {
   g.__webhandContent = true;
 
   const refs = new RefRegistry();
-  const pageId = crypto.randomUUID();
+  // Not crypto.randomUUID: it doesn't exist on plain http:// pages.
+  const pageId = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16).padStart(8, '0')).join('');
 
   const geometry = (): Geometry => ({
     rect: (el) => el.getBoundingClientRect(),
