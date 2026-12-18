@@ -20,15 +20,28 @@ describe.skipIf(process.platform !== 'darwin')('setup-ollama-macos.sh (own HOME,
   });
   afterEach(() => rmSync(home, { recursive: true, force: true }));
 
-  it('installs a valid agent for the fixed ID: set the origin, then open Ollama', () => {
+  const agent = () => JSON.parse(execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', plist], { encoding: 'utf8' }));
+  const setenv = `/bin/launchctl setenv OLLAMA_ORIGINS "chrome-extension://${id}"`;
+
+  it('installs a valid agent for the fixed ID that sets the origin and does not open Ollama', () => {
     const r = run();
     expect(r.stderr).toBe('');
     expect(r.status).toBe(0);
-    const p = JSON.parse(execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', plist], { encoding: 'utf8' }));
+    const p = agent();
     expect(p).toMatchObject({ Label: 'com.webhand.ollama-origins', RunAtLoad: true });
-    expect(p.ProgramArguments).toEqual(['/bin/sh', '-c', `/bin/launchctl setenv OLLAMA_ORIGINS "chrome-extension://${id}"; /usr/bin/open -a Ollama`]);
+    expect(p.ProgramArguments).toEqual(['/bin/sh', '-c', setenv]);
     expect(calls()).toMatch(/bootstrap gui\/\d+ .*com\.webhand\.ollama-origins\.plist/);
     expect(r.stdout).toContain('REMOVE OLLAMA FROM LOGIN ITEMS');
+    expect(r.stdout).toContain('It does not open Ollama.');
+  });
+  it('--open-at-login opens Ollama after the origin is set; a plain run takes that back', () => {
+    const r = run('--open-at-login');
+    expect(r.stderr).toBe('');
+    expect(r.status).toBe(0);
+    expect(agent().ProgramArguments).toEqual(['/bin/sh', '-c', `${setenv}; /usr/bin/open -a Ollama`]);
+    expect(r.stdout).toContain('then opens Ollama.');
+    expect(run().status).toBe(0);
+    expect(agent().ProgramArguments).toEqual(['/bin/sh', '-c', setenv]);
   });
   it('--uninstall removes it, and unsets only its own value', () => {
     run();

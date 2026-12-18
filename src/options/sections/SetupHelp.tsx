@@ -106,7 +106,8 @@ export function SetupHelp({ highlight }: { highlight: string }) {
                 <a href={`${REPO}/blob/main/${SCRIPT}`} target="_blank" rel="noreferrer" className="font-medium text-indigo-600 hover:underline dark:text-indigo-400">
                   setup-ollama-macos.sh
                 </a>
-                . It sets this for WebHand at every login, then opens Ollama. Add{' '}
+                . It sets this for WebHand at every login. Add{' '}
+                <code className="font-mono">--open-at-login</code> to also open Ollama then, or{' '}
                 <code className="font-mono">--uninstall</code> to undo it.
               </p>
               <Cmd>{`curl -fsSLO ${RAW}/${SCRIPT}\nbash setup-ollama-macos.sh${EXTENSION_ID === pinnedId ? '' : ` --id ${EXTENSION_ID}`}`}</Cmd>

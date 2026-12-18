@@ -150,9 +150,10 @@ bash scripts/setup-ollama-macos.sh --id bdnfhhokellgbkmlimmbghabpbjibhdc   # sto
 bash scripts/setup-ollama-macos.sh                                         # built from source
 ```
 
-`--uninstall` undoes it. It installs a LaunchAgent in your account that allows WebHand and then opens Ollama at each
-login. Afterwards, remove Ollama from **System Settings → General → Login Items**, or it may
-start before the setting is in place.
+It installs a LaunchAgent in your account that allows WebHand at each login. It doesn't open
+Ollama; add `--open-at-login` if you want that too. `--uninstall` undoes it. Afterwards, remove
+Ollama from **System Settings → General → Login Items**, or it may start before the setting is
+in place.
 
 ### Recommended models
 
