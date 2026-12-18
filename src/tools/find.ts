@@ -15,7 +15,7 @@ export default defineTool({
   async execute({ query }, ctx) {
     const { matches, scrolled } = await ctx.act.find(query);
     if (!matches.length) {
-      return { ok: true, content: `No element matching "${query}" was found${scrolled ? '' : ', even after scrolling the page and its lists'}.`, summary: `find "${query}": no match.`, changed: false };
+      return { ok: true, content: `No element matching "${query}" was found${scrolled ? '' : ', even after scrolling the page and its lists'}. It may be inside a collapsed folder or section (expand the likely one by clicking it), or reachable through the page's own search (a search box or search icon).`, summary: `find "${query}": no match.`, changed: false };
     }
     return {
       ok: true,

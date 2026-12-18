@@ -1,6 +1,6 @@
 import type { ElementInfo, Point } from '../shared/pageProtocol';
 import type { RefRegistry } from './refs';
-import { accessibleName, collapse, getRole, textOf, truncate } from './roles';
+import { accessibleName, collapse, getRole, isBranch, textOf, truncate } from './roles';
 import { snapshotTree, type Geometry } from './snapshot';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -177,12 +177,20 @@ function describe(el: Element): string {
   return `${role}${name ? ` "${name}"` : ''}${where}`;
 }
 
+/** Where the element itself is: for an expanded tree item, its label row and not its branch. */
+function ownRect(el: Element): DOMRect {
+  const r = topRect(el);
+  if (getRole(el) !== 'treeitem') return r;
+  const branch = [...el.querySelectorAll('[role]')].filter(isBranch).map(topRect).find((b) => b.height > 0 && b.top > r.top);
+  return branch ? new DOMRect(r.x, r.y, r.width, branch.top - r.top) : r;
+}
+
 /** Scroll the element into view and find a point where a click would actually land on it. */
 export function clickPoint(el: Element): Point {
-  const r0 = topRect(el);
+  const r0 = ownRect(el);
   const inView = r0.top >= 0 && r0.left >= 0 && r0.bottom <= innerHeight && r0.right <= innerWidth;
   if (!inView) el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-  const r = topRect(el);
+  const r = ownRect(el);
   if (r.width === 0 && r.height === 0) return { x: r.x, y: r.y, covered: 'element has no size (hidden?)' };
   const points = [
     [0.5, 0.5],

@@ -9,6 +9,8 @@ import {
   accessibleName,
   collapse,
   getRole,
+  iconName,
+  isBranch,
   stateOf,
   textOf,
   truncate,
@@ -177,7 +179,7 @@ function visit(node: Node, ctx: Ctx, scope: Scope): void {
   if (node.nodeType !== 1) return;
   const el = node as Element;
   const tag = el.tagName.toUpperCase();
-  if (SKIP_TAGS.has(tag) || isHidden(el)) return;
+  if (SKIP_TAGS.has(tag) || isHidden(el) || isCollapsedInput(el, ctx)) return;
 
   if (tag === 'SVG') {
     // Icons: only meaningful when labelled.
@@ -253,7 +255,8 @@ function visit(node: Node, ctx: Ctx, scope: Scope): void {
     return;
   }
 
-  const name = accessibleName(el, role);
+  const nested = role === 'clickable' ? nestedClickables(el, ctx) : [];
+  const name = nested.length ? ownText(el, nested) : accessibleName(el, role);
   // Empty headings/cells add noise.
   if (!interactive && !LANDMARK_ROLES.has(role) && !name) {
     walkChildren(el, ctx, scope);
@@ -262,6 +265,12 @@ function visit(node: Node, ctx: Ctx, scope: Scope): void {
   const depth = emit(el, role, name, stateOf(el, role), ctx, scope, el as HTMLAnchorElement);
 
   if (LEAF_ROLES.has(role)) return;
+  // Items inside an item (tree nodes, a card with its own actions) are separate targets.
+  if (nested.length || (role === 'treeitem' && [...el.querySelectorAll('[role]')].some(isBranch))) {
+    walkChildren(el, ctx, { ...scope, depth, text: false, inInteractive: false });
+    if (block) ctx.w.flushText();
+    return;
+  }
   const hasNestedControls = interactive || role === 'heading' ? el.querySelector(INTERACTIVE_SELECTOR) !== null : true;
   if (!hasNestedControls) return; // name already carries the text
   walkChildren(el, ctx, {
@@ -325,14 +334,43 @@ function rowSummary(row: Element): string {
   return parts.join(' | ');
 }
 
-function isClickable(el: Element, ctx: Ctx): boolean {
-  if (INLINE_TAGS.has(el.tagName) && el.tagName !== 'SPAN') return false;
+/** Looks clickable on its own: a click handler, focusable or a pointer cursor, around a short label or an icon. */
+function actsClickable(el: Element, ctx: Ctx): boolean {
+  if (INLINE_TAGS.has(el.tagName) && !/^(SPAN|A|I)$/.test(el.tagName)) return false;
   const tabindex = el.getAttribute('tabindex');
   const pointer = ctx.geo.cursorPointer?.(el) === true && !(el.parentElement && ctx.geo.cursorPointer?.(el.parentElement));
   if (!(el.hasAttribute('onclick') || (tabindex !== null && Number(tabindex) >= 0) || pointer)) return false;
   // Large containers with a pointer cursor are wrappers, not buttons.
   const text = collapse(textOf(el));
-  return text.length > 0 && text.length <= 150 && !el.querySelector(INTERACTIVE_SELECTOR);
+  return text.length <= 150 && (text.length > 0 || iconName(el) !== '') && !el.querySelector(INTERACTIVE_SELECTOR);
+}
+
+/** Visible clickable elements inside another one (zTree: every <li tabindex=0> holds its whole branch). */
+function nestedClickables(el: Element, ctx: Ctx): Element[] {
+  const shown = (c: Element) => {
+    for (let n: Element | null = c; n && n !== el; n = n.parentElement) if (isHidden(n)) return false;
+    return true;
+  };
+  return [...el.querySelectorAll('[tabindex],[onclick],a,i')].filter((c) => !getRole(c) && actsClickable(c, ctx) && shown(c));
+}
+
+const ownText = (el: Element, nested: Element[]): string => collapse(textOf(el, 0, undefined, (c) => nested.includes(c)));
+
+function isClickable(el: Element, ctx: Ctx): boolean {
+  if (!actsClickable(el, ctx)) return false;
+  // Nothing of its own besides the items inside it: they are the targets.
+  const nested = nestedClickables(el, ctx);
+  return !nested.length || ownText(el, nested) !== '';
+}
+
+/**
+ * A search box folded away behind its icon (no width, fully transparent). Typing into it does
+ * nothing until the icon opens it. Textareas are left alone: web terminals type through one.
+ */
+function isCollapsedInput(el: Element, ctx: Ctx): boolean {
+  if (el.tagName !== 'INPUT' || !/^(textbox|searchbox)$/.test(getRole(el) ?? '') || el.ownerDocument.activeElement === el) return false;
+  const r = ctx.geo.rect(el);
+  return r !== null && r.width < 10 && el.ownerDocument.defaultView?.getComputedStyle(el).opacity === '0';
 }
 
 function isOffscreen(el: Element, ctx: Ctx): boolean {

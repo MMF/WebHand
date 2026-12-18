@@ -261,14 +261,15 @@ function isHiddenForName(el: Element): boolean {
 /**
  * Visible text of a subtree, as a name: uses aria-label / alt of children where present.
  * `self` is the control whose name we're computing: its own value never counts (that's
- * how a wrapping <label> would otherwise leak a password into the name).
+ * how a wrapping <label> would otherwise leak a password into the name). `skip` leaves out
+ * parts that get a line of their own.
  */
-export function textOf(node: Node, depth = 0, self?: Element): string {
+export function textOf(node: Node, depth = 0, self?: Element, skip?: (el: Element) => boolean): string {
   if (depth > 30) return '';
   if (node.nodeType === 3) return node.textContent ?? '';
   if (node.nodeType !== 1) return '';
   const el = node as Element;
-  if (isHiddenForName(el)) return '';
+  if (isHiddenForName(el) || (depth > 0 && skip?.(el))) return '';
   const label = el.getAttribute('aria-label');
   if (label && depth > 0) return ` ${label} `;
   if (el.tagName === 'IMG') return ` ${el.getAttribute('alt') ?? ''} `;
@@ -290,7 +291,7 @@ export function textOf(node: Node, depth = 0, self?: Element): string {
     if (assigned.length) kids = assigned;
   }
   let out = '';
-  for (const k of kids) out += textOf(k, depth + 1, self);
+  for (const k of kids) out += textOf(k, depth + 1, self, skip);
   return INLINE_TAGS.has(el.tagName) ? out : ` ${out} `;
 }
 
@@ -346,10 +347,44 @@ export function accessibleName(el: Element, role: string | null): string {
     if (legend) return collapse(textOf(legend));
   }
   if (role && NAME_FROM_CONTENT.has(role)) {
-    const text = collapse(textOf(el));
+    // A tree item contains its whole branch: only its own label is its name.
+    const text = collapse(textOf(el, 0, undefined, role === 'treeitem' ? isBranch : undefined));
     if (text) return text;
   }
-  return collapse(el.getAttribute('title') ?? '');
+  const title = collapse(el.getAttribute('title') ?? '');
+  if (title) return title;
+  // Icon-only controls; for elements without a role, callers pass null or the tag name.
+  return !role || ICON_NAMED.has(role) || !KNOWN_ROLES.has(role) ? iconName(el) : '';
+}
+
+/** The part of a tree item that holds its children. */
+export const isBranch = (el: Element): boolean => /^(group|treeitem|tree)$/.test(el.getAttribute('role') ?? '');
+
+const ICON_NAMED = new Set(['button', 'link', 'tab', 'menuitem', 'clickable']);
+const ICON_CLASS = /^(?:fa|bi|mdi|ri|pi|la|icon|el-icon|glyphicon|anticon|codicon|octicon|lucide|feather)-([a-z][a-z0-9-]*)$/;
+/** Classes that match ICON_CLASS but only set the icon's size, style or place. */
+const ICON_STYLE = /^(xs|sm|lg|xl|fw|ul|li|border|inverse|spin|pulse|solid|regular|light|thin|brands|duotone|rotate-.*|flip-.*|stack.*|pull-.*|wrapper|container|btn|button|box|only|large|small|medium|white|black)$/;
+
+/** What an icon font's class says about a control with no text: "fa fa-search" → "search icon". */
+export function iconName(el: Element): string {
+  if (collapse(textOf(el))) return '';
+  const names = new Set<string>();
+  for (const node of [el, ...el.querySelectorAll('i,span,svg')]) {
+    for (const cls of node.classList) {
+      const name = ICON_CLASS.exec(cls)?.[1];
+      if (name && !ICON_STYLE.test(name)) names.add(name.replace(/-/g, ' '));
+    }
+  }
+  // Several icons: a container, not one control.
+  return names.size === 1 ? `${[...names][0]} icon` : '';
+}
+
+/** zTree marks folders only by a class on the toggle before the label ("switch center_close"). */
+function treeToggleState(el: Element): string | null {
+  const toggle = el.tagName === 'A' ? el.previousElementSibling : null;
+  if (!toggle?.classList.contains('switch')) return null;
+  const state = /(?:^|\s)\w+_(open|close)(?:\s|$)/.exec(toggle.className)?.[1];
+  return state ? (state === 'open' ? 'expanded' : 'collapsed') : null;
 }
 
 /** Short state annotations: value="…", checked, disabled, expanded, level=2 … */
@@ -396,6 +431,8 @@ export function stateOf(el: Element, role: string): string[] {
   if ((el as HTMLButtonElement).disabled === true || attr('aria-disabled') === 'true') out.push('disabled');
   const expanded = attr('aria-expanded');
   if (expanded) out.push(expanded === 'true' ? 'expanded' : 'collapsed');
+  const toggle = expanded ? null : treeToggleState(el);
+  if (toggle) out.push(toggle);
   if (tag === 'DETAILS' || (tag === 'SUMMARY' && el.parentElement?.tagName === 'DETAILS')) {
     out.push(el.parentElement?.hasAttribute('open') || el.hasAttribute('open') ? 'expanded' : 'collapsed');
   }

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Web Terminal</title>
+<!-- Same markup and behaviour as JumpServer's asset tree (zTree 3 in an Angular page). -->
+<style>
+  body { margin: 0; font: 13px sans-serif; }
+  .banner { display: flex; width: 300px; height: 30px; align-items: center; }
+  .label { flex: 1; cursor: pointer; }
+  .banner i { display: inline-block; width: 20px; height: 20px; cursor: pointer; background: #ccc; }
+  .search input { width: 0; opacity: 0; border: 0; }
+  .search.active input { width: 130px; opacity: 1; }
+  .ztree, .ztree ul { list-style: none; margin: 0; padding: 0 0 0 18px; }
+  .ztree a { display: inline-block; height: 20px; cursor: pointer; }
+  .ztree .switch { display: inline-block; width: 16px; height: 16px; cursor: pointer; }
+</style>
+</head>
+<body>
+  <div class="banner">
+    <div class="label"><i class="fa fa-caret-down"></i><span>My assets</span></div>
+    <a class="search" id="icon"><i class="fa fa-search tree-banner-icon"></i><input id="q" type="text"></a>
+    <i class="fa tree-banner-icon fa-square-o"></i>
+    <i class="fa fa-refresh tree-banner-icon"></i>
+  </div>
+  <ul id="AssetTree" class="ztree"></ul>
+  <h1 id="out">No session</h1>
+<script>
+  const leaf = (name) => ({ name });
+  const data = [{ name: 'DEFAULT (24)', open: true, children: [
+    { name: 'AE (5)', children: [leaf('AE-Web')] },
+    { name: 'EG (4)', children: [leaf('EG-Web')] },
+    { name: 'KW (6)', children: [leaf('KW-Web')] },
+    { name: 'QA (4)', children: [leaf('QA-Web')] },
+    { name: 'SA (5)', children: [
+      { name: 'DR (1)', children: [leaf('SA-DR')] },
+      { name: 'TEST (2)', children: [leaf('SA-DB-Test'), leaf('SA-Test')] },
+    ] },
+  ] }];
+  const tree = document.getElementById('AssetTree');
+  let id = 0;
+  function render(nodes, level, into) {
+    for (const n of nodes) {
+      const li = document.createElement('li');
+      li.id = `AssetTree_${++id}`;
+      li.className = `level${level}`;
+      li.tabIndex = 0;
+      const kind = n.children ? (n.open ? 'open' : 'close') : 'docu';
+      li.innerHTML = `<span title="" class="button level${level} switch center_${kind}"></span><a class="level${level}" target="_blank"><span title="" class="button ico_${kind}"></span><span class="node_name">${n.name}</span></a>`;
+      li.querySelector('a').addEventListener('click', () => {
+        if (n.children) { n.open = !n.open; draw(); }
+        else document.getElementById('out').textContent = `Connected to ${n.name}`;
+      });
+      into.append(li);
+      if (n.children && n.open) {
+        const ul = document.createElement('ul');
+        li.append(ul);
+        render(n.children, level + 1, ul);
+      }
+    }
+  }
+  function draw(nodes = data) { tree.replaceChildren(); id = 0; render(nodes, 0, tree); }
+  draw();
+  const icon = document.getElementById('icon');
+  const q = document.getElementById('q');
+  icon.querySelector('i').addEventListener('click', () => {
+    icon.classList.toggle('active');
+    q.focus();
+    icon.oninput = () => {
+      const all = (ns) => ns.flatMap((n) => (n.children ? all(n.children) : [n]));
+      draw(q.value ? all(data).filter((n) => n.name.toLowerCase().includes(q.value.toLowerCase())) : data);
+    };
+  });
+</script>
+</body>
+</html>

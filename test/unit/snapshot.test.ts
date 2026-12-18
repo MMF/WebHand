@@ -198,3 +198,35 @@ describe('draggable elements', () => {
     expect(text).not.toMatch(/img.*draggable/);
   });
 });
+
+describe('trees and icon-only controls', () => {
+  const ztree = (name: string, state: string, branch = '') =>
+    `<li tabindex="0"><span class="button switch center_${state}"></span><a onclick="x()" target="_blank"><span class="button ico_${state}"></span><span class="node_name">${name}</span></a>${branch && `<ul>${branch}</ul>`}</li>`;
+
+  it('zTree: every node gets its own ref and state, not one line for the whole branch', () => {
+    const { text } = snap(`<ul class="ztree">${ztree('DEFAULT (24)', 'open', ztree('AE (5)', 'close') + ztree('SA-Test', 'docu'))}</ul>`);
+    expect(text).toBe('[1] clickable "DEFAULT (24)" expanded\n[2] clickable "AE (5)" collapsed\n[3] clickable "SA-Test"');
+  });
+
+  it('ARIA tree: an item is named by its own label and its children are listed', () => {
+    const { text } = snap('<div role="tree"><div role="treeitem" aria-expanded="true"><div>SA</div><div role="group"><div role="treeitem">SA-Test</div></div></div></div>');
+    expect(text).toBe('[1] tree\n  [2] treeitem "SA" expanded\n    [3] treeitem "SA-Test"');
+  });
+
+  it('a clickable item keeps its own text next to the clickable items inside it, and ignores hidden ones', () => {
+    const { text } = snap('<div onclick="x()">Card <span tabindex="0">Info</span></div><div onclick="x()">Menu<ul hidden><li onclick="y()">Item</li></ul></div>');
+    expect(text).toBe('[1] clickable "Card"\n  [2] clickable "Info"\n[3] clickable "Menu"');
+  });
+
+  it('names icon-only controls by their icon class', () => {
+    const { text } = snap('<i class="fa fa-lg fa-search" onclick="x()"></i><button><i class="bi bi-trash"></i></button><a href="/t"><i class="fa fa-terminal"></i></a><i class="fa fa-star"></i>');
+    expect(text).toBe('[1] clickable "search icon"\n[2] button "trash icon"\n[3] link "terminal icon" → /t');
+  });
+
+  it('leaves out a text input folded to nothing, but not a terminal textarea', () => {
+    document.body.innerHTML = '<input style="opacity:0"><textarea style="opacity:0" aria-label="Terminal input"></textarea>';
+    const { text } = snapshotTree(document, { filter: 'all', maxChars: 5000 }, refs, { ...geo, rect: () => ({ x: 0, y: 0, width: 0, height: 20 }) });
+    expect(text).toContain('textbox "Terminal input"');
+    expect(text.split('\n')).toHaveLength(1);
+  });
+});
