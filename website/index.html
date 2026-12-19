@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WebHand: AI browser agent for Chrome that runs on local models</title>
+  <meta name="description" content="WebHand is a free Chrome extension that reads pages, clicks, types and fills in forms for you. It runs on local models with Ollama or your own API key, and asks before risky steps.">
+  <link rel="canonical" href="https://webhand.mfouad.dev/">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-video-preview:-1">
+  <meta name="theme-color" content="#4f39f6">
+  <meta name="color-scheme" content="light">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="WebHand">
+  <meta property="og:url" content="https://webhand.mfouad.dev/">
+  <meta property="og:title" content="Give your local model hands in the browser">
+  <meta property="og:description" content="A free Chrome extension that reads pages, clicks and types for you. Runs on Ollama or your own API key, and asks before anything risky.">
+  <meta property="og:image" content="https://webhand.mfouad.dev/media/share.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="WebHand, a smiling browser-window robot, working on a page beside the words: Give your local model hands in the browser">
+  <meta property="og:locale" content="en_US">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Give your local model hands in the browser">
+  <meta name="twitter:description" content="A free Chrome extension that reads pages, clicks and types for you. Runs on Ollama or your own API key.">
+  <meta name="twitter:image" content="https://webhand.mfouad.dev/media/share.png">
+  <meta name="twitter:image:alt" content="WebHand, a smiling browser-window robot, working on a page">
+
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icon-128.png" type="image/png" sizes="128x128">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="alternate" type="text/plain" href="llms.txt" title="Plain-text summary for AI agents">
+  <link rel="preload" href="fonts/rubik.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://webhand.mfouad.dev/#site",
+        "url": "https://webhand.mfouad.dev/",
+        "name": "WebHand",
+        "inLanguage": "en"
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://webhand.mfouad.dev/#app",
+        "name": "WebHand",
+        "url": "https://webhand.mfouad.dev/",
+        "description": "An AI browser agent in Chrome's side panel. It reads pages, clicks, types and fills in forms, on a local model or your own API key, and asks before risky steps.",
+        "applicationCategory": "BrowserApplication",
+        "operatingSystem": "Chrome 116 or later on macOS, Windows or Linux",
+        "installUrl": "https://chromewebstore.google.com/detail/webhand/bdnfhhokellgbkmlimmbghabpbjibhdc",
+        "image": "https://webhand.mfouad.dev/media/share.png",
+        "screenshot": ["https://webhand.mfouad.dev/media/act.webp", "https://webhand.mfouad.dev/media/approve.webp", "https://webhand.mfouad.dev/media/ask.webp"],
+        "sameAs": ["https://github.com/MMF/WebHand", "https://chromewebstore.google.com/detail/webhand/bdnfhhokellgbkmlimmbghabpbjibhdc"],
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "featureList": ["Page questions and summaries", "Clicking, typing and form filling", "Table and data extraction to CSV or JSON", "Scheduled tasks", "Recorded workflows", "Approval before risky actions", "Local models through Ollama, LM Studio, llama.cpp and vLLM", "Hosted models with your own API key", "MCP bridge for Claude Code and other MCP clients"]
+      },
+      {
+        "@type": "VideoObject",
+        "name": "WebHand demo: an AI agent in Chrome's side panel",
+        "description": "WebHand opens a folder and reports what is in it, stops for approval before placing an order, and summarizes an article.",
+        "thumbnailUrl": "https://webhand.mfouad.dev/media/share.png",
+        "contentUrl": "https://webhand.mfouad.dev/media/demo.mp4",
+        "uploadDate": "2026-12-19T00:00:00Z",
+        "duration": "PT28S"
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<svg width="0" height="0" class="defs" aria-hidden="true">
+  <symbol id="bot" viewBox="0 0 128 128">
+    <path d="M64 30V14" stroke="#17122e" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="64" cy="12" r="7" fill="#fde047" stroke="#17122e" stroke-width="3"/>
+    <rect x="14" y="28" width="100" height="84" rx="20" fill="#fff" stroke="#17122e" stroke-width="4"/>
+    <path d="M14 50H114" stroke="#c7c2ff" stroke-width="4"/>
+    <circle cx="30" cy="39.500" r="4" fill="#8b7cf6"/><circle cx="43" cy="39.500" r="4" fill="#8b7cf6"/>
+    <rect x="43" y="62" width="12" height="21" rx="6" fill="#4f39f6"/><rect x="73" y="62" width="12" height="21" rx="6" fill="#4f39f6"/>
+    <path d="M50 93q14 10 28 0" fill="none" stroke="#4f39f6" stroke-width="6" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="cursor" viewBox="0 0 24 24"><path d="M4 3l16 7.500-7 2.500-2.500 7z" fill="#4f39f6" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></symbol>
+</svg>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#main"><img src="icon.svg" width="36" height="36" alt=""> WebHand</a>
+    <nav aria-label="Main">
+      <a href="#how">How it works</a>
+      <a href="#uses">Uses</a>
+      <a href="#models">Models</a>
+      <a href="#safety">Safety</a>
+      <a href="#tools">Tools</a>
+      <a href="#setup">Setup</a>
+    </nav>
+    <details class="menu">
+      <summary>Menu</summary>
+      <div>
+        <a href="#how">How it works</a>
+        <a href="#uses">Uses</a>
+        <a href="#models">Models</a>
+        <a href="#safety">Safety</a>
+        <a href="#tools">Tools</a>
+        <a href="#setup">Setup</a>
+        <a href="https://github.com/MMF/WebHand">GitHub</a>
+      </div>
+    </details>
+    <a class="btn small" href="https://chromewebstore.google.com/detail/webhand/bdnfhhokellgbkmlimmbghabpbjibhdc">Add to Chrome</a>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <div class="wrap">
+      <div class="pitch">
+        <h1>Give your local model hands in the browser</h1>
+        <p>WebHand is an AI agent in Chrome’s side panel. Ask about the page you’re on, or tell it what to do. It clicks, types and checks each step, on your own model.</p>
+        <div class="ctas">
+          <a class="btn yellow" href="https://chromewebstore.google.com/detail/webhand/bdnfhhokellgbkmlimmbghabpbjibhdc">Add to Chrome, free</a>
+          <a class="btn ghost" href="#demo">Watch the demo</a>
+        </div>
+        <p class="fine">No account, no WebHand server, no telemetry.</p>
+      </div>
+      <div class="stage">
+        <svg class="peek" viewBox="0 0 260 150" aria-hidden="true">
+          <path d="M130 42V18" stroke="#fff" stroke-width="8" stroke-linecap="round"/>
+          <circle cx="130" cy="15" r="12" fill="#fde047"/>
+          <rect x="25" y="36" width="210" height="190" rx="40" fill="#fff"/>
+          <path d="M25 74H235" stroke="#c7c2ff" stroke-width="7"/>
+          <circle cx="56" cy="56" r="7" fill="#8b7cf6"/><circle cx="80" cy="56" r="7" fill="#8b7cf6"/>
+          <g id="eyes"><rect x="84" y="92" width="24" height="42" rx="12" fill="#4f39f6"/><rect x="152" y="92" width="24" height="42" rx="12" fill="#4f39f6"/></g>
+        </svg>
+        <div class="win"><div class="clip">
+          <video data-auto muted loop playsinline preload="none" width="1440" height="900" poster="media/act.webp" aria-label="WebHand opens the Finance folder and lists its four files"><source src="media/act.mp4" type="video/mp4"></video>
+          <button class="pause" type="button" hidden>Pause</button>
+        </div>
+        <svg class="hands" viewBox="0 0 400 46" aria-hidden="true">
+          <g fill="#fff" stroke="#4f39f6" stroke-width="5">
+            <rect x="3" y="3" width="22" height="38" rx="11"/><rect x="25" y="3" width="22" height="40" rx="11"/><rect x="47" y="3" width="22" height="38" rx="11"/>
+            <rect x="331" y="3" width="22" height="38" rx="11"/><rect x="353" y="3" width="22" height="40" rx="11"/><rect x="375" y="3" width="22" height="38" rx="11"/>
+          </g>
+        </svg></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="how" class="lav">
+    <div class="wrap">
+      <h2>One step at a time, and it checks each one</h2>
+      <p class="lead">Here is “Open the Security folder”. Pick a step to see what the page, the model and WebHand are doing.</p>
+      <div class="how">
+        <ol class="steps">
+          <li><button type="button" data-s="0" aria-pressed="true"><b>Read the page</b><span>WebHand turns the page into a short outline. Every button, link and field gets a number the model can point to.</span></button></li>
+          <li><button type="button" data-s="1" aria-pressed="false"><b>Pick one tool</b><span>The model gets your request, the outline and its tools, and picks a single next step.</span></button></li>
+          <li><button type="button" data-s="2" aria-pressed="false"><b>Act and check</b><span>WebHand clicks with real mouse input, waits for the page to settle, and tells the model what changed.</span></button></li>
+          <li><button type="button" data-s="3" aria-pressed="false"><b>Report back</b><span>The model confirms the result and you get a summary. Risky steps stop for your approval first.</span></button></li>
+        </ol>
+        <div class="demo" data-step="0" role="img" aria-label="Illustration: a file list with numbered folders beside the text outline the model receives">
+          <div class="page">
+            <div class="bar">Acme Drive</div>
+            <div class="body">
+              <h3 id="d-title">My files</h3>
+              <ul id="d-rows"></ul>
+            </div>
+            <svg class="cur" aria-hidden="true"><use href="#cursor"/></svg>
+          </div>
+          <div class="chat">
+            <p class="bubble">Open the Security folder</p>
+            <div id="d-log"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="uses">
+    <div class="wrap">
+      <h2>What you can ask it</h2>
+      <p class="lead">Use Ask for read-only questions about a page. Use Act when you want something done.</p>
+
+      <div class="split">
+        <div>
+          <h3>Ask about what’s on screen</h3>
+          <p>Summaries, explanations and answers from articles, documents and PDFs. In Ask mode the model gets no action tools, so it can’t touch the page.</p>
+          <p class="bubble">Summarize this article in three bullets</p>
+          <p class="bubble">What does this PDF say about renewals?</p>
+          <p class="bubble">Explain this error message in plain words</p>
+        </div>
+        <div class="clip">
+          <video data-auto muted loop playsinline preload="none" width="1440" height="900" poster="media/ask.webp" aria-label="WebHand summarizes an article in three bullets"><source src="media/ask.mp4" type="video/mp4"></video>
+          <button class="pause" type="button" hidden>Pause</button>
+        </div>
+      </div>
+
+      <div class="trio">
+        <article>
+          <svg viewBox="0 0 320 190" aria-hidden="true">
+            <rect width="320" height="190" rx="20" fill="#d9f5ec"/>
+            <rect x="150" y="28" width="146" height="176" rx="12" fill="#fff" stroke="#17122e" stroke-width="4"/>
+            <rect x="168" y="50" width="62" height="10" rx="5" fill="#0f766e"/>
+            <rect x="168" y="72" width="110" height="24" rx="7" fill="#f3f1ff" stroke="#8b7cf6" stroke-width="3"/><rect x="177" y="80" width="58" height="8" rx="4" fill="#4f39f6"/>
+            <rect x="168" y="106" width="110" height="24" rx="7" fill="#f3f1ff" stroke="#8b7cf6" stroke-width="3"/><rect x="177" y="114" width="36" height="8" rx="4" fill="#4f39f6"/>
+            <rect x="168" y="142" width="70" height="26" rx="8" fill="#17122e"/>
+            <use href="#bot" x="18" y="48" width="124" height="124"/><use href="#cursor" x="222" y="146" width="40" height="40"/>
+          </svg>
+          <h3>Everyday chores</h3>
+          <ul>
+            <li><b>“Fill in this form from my notes.”</b> Text fields, dropdowns, dates and checkboxes. You type passwords yourself.</li>
+            <li><b>“Open the Finance folder and tell me what’s in it.”</b> It scrolls long lists to find things.</li>
+            <li><b>“Compare these three laptops side by side.”</b> It works in its own tab group and leaves your tabs alone.</li>
+          </ul>
+        </article>
+        <article>
+          <svg viewBox="0 0 320 190" aria-hidden="true">
+            <rect width="320" height="190" rx="20" fill="#e4dfff"/>
+            <use href="#bot" x="184" y="48" width="124" height="124"/>
+            <g stroke="#17122e" stroke-width="4"><rect x="22" y="34" width="150" height="122" rx="12" fill="#fff"/><path d="M22 64H172M22 95H172M22 126H172M72 34V156M122 34V156" stroke-width="3"/></g>
+            <path d="M24 46q0-10 10-10H160q10 0 10 10V62H24z" fill="#4f39f6"/>
+            <path d="M72 36V62M122 36V62" stroke="#fff" stroke-width="3"/>
+            <rect x="96" y="134" width="92" height="38" rx="10" fill="#fde047" stroke="#17122e" stroke-width="4"/>
+            <text x="142" y="160" text-anchor="middle" font-size="20" font-weight="700" fill="#17122e">.csv</text>
+          </svg>
+          <h3>Data and research</h3>
+          <ul>
+            <li><b>“Save this table as CSV.”</b> Tables and grids become CSV or JSON, saved after your OK.</li>
+            <li><b>“List every job here with title, city and salary as JSON.”</b> The output is checked against a schema.</li>
+            <li><b>“What’s the highest point in this chart?”</b> With a vision model, it can look at images too.</li>
+          </ul>
+        </article>
+        <article>
+          <svg viewBox="0 0 320 190" aria-hidden="true">
+            <rect width="320" height="190" rx="20" fill="#fff0b3"/>
+            <rect x="140" y="30" width="160" height="126" rx="12" fill="#17122e"/>
+            <g stroke-width="8" stroke-linecap="round"><path d="M160 56h60" stroke="#a89cff"/><path d="M160 78h96" stroke="#6ee7b7"/><path d="M160 100h44" stroke="#a89cff"/><path d="M160 122h80" stroke="#fda4af"/></g>
+            <circle cx="248" cy="116" r="32" fill="#fff" fill-opacity=".25" stroke="#fde047" stroke-width="8"/><path d="M271 140l22 24" stroke="#fde047" stroke-width="12" stroke-linecap="round"/>
+            <use href="#bot" x="14" y="48" width="124" height="124"/>
+          </svg>
+          <h3>Building websites</h3>
+          <ul>
+            <li><b>“Why is this page broken?”</b> It reads the console and the network log.</li>
+            <li><b>“Check the layout on mobile and tablet.”</b> It emulates the screen size and takes screenshots.</li>
+            <li><b>“Record a GIF of the sign-up flow.”</b> Ready to paste into a bug report.</li>
+          </ul>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="demo" class="ink">
+    <div class="wrap">
+      <h2>See it in 28 seconds</h2>
+      <p class="lead">It opens a folder, stops before placing an order, then summarizes an article. The video has no sound.</p>
+      <video controls muted playsinline preload="none" width="1920" height="1080" poster="media/demo.webp" aria-label="WebHand demo video, 28 seconds, no sound"><source src="media/demo.mp4" type="video/mp4"><a href="media/demo.mp4">Download the demo video</a></video>
+      <p class="fine">The clips on this page show the real extension on demo pages, with scripted model replies. Real speed depends on your model and hardware.</p>
+    </div>
+  </section>
+
+  <section id="models" class="lav">
+    <div class="wrap">
+      <h2>Local model or API key: you choose who sees your pages</h2>
+      <p class="lead">WebHand doesn’t include a model and has no server in the middle. It talks straight to the one you pick.</p>
+      <div class="two">
+        <article>
+          <h3>Local model <span class="tag">Default</span></h3>
+          <div class="flow">
+            <div class="machine"><small>Your computer</small><span>Chrome with WebHand</span><i aria-hidden="true">⇄</i><span class="on">Your model</span></div>
+          </div>
+          <p>Pages, prompts and chat history stay on your computer. There is no usage bill.</p>
+          <dl>
+            <div><dt>Ollama</dt><dd>localhost:11434</dd></div>
+            <div><dt>LM Studio</dt><dd>localhost:1234/v1</dd></div>
+            <div><dt>llama.cpp</dt><dd>localhost:8080/v1</dd></div>
+            <div><dt>vLLM</dt><dd>localhost:8000/v1</dd></div>
+          </dl>
+        </article>
+        <article>
+          <h3>Hosted model, your API key</h3>
+          <div class="flow out">
+            <div class="machine"><small>Your computer</small><span>Chrome with WebHand</span></div><i aria-hidden="true">⇄</i><span class="on">Provider’s API</span>
+          </div>
+          <p>Messages, page text and screenshots go directly to that provider, under its terms. You pay the provider for each request, and a task makes one request per step.</p>
+          <ul class="chips">
+            <li>Claude</li><li>OpenAI</li><li>Google Gemini</li><li>DeepSeek</li><li>Mistral</li><li>Groq</li><li>xAI</li><li>OpenRouter</li><li>Any OpenAI-compatible URL</li>
+          </ul>
+          <p class="note">Your key is stored only in this browser and sent only to its own provider.</p>
+        </article>
+      </div>
+      <div class="pick">
+        <h3>Good local models to start with</h3>
+        <dl>
+          <div><dt>To act on pages</dt><dd><code>qwen3:8b</code> <code>qwen3:14b</code> <code>qwen2.5:7b</code> <code>qwen2.5:14b</code></dd></div>
+          <div><dt>To see images</dt><dd><code>qwen2.5vl:7b</code> <code>gemma3:12b</code> <code>llama3.2-vision</code></dd></div>
+        </dl>
+        <p>Models of 7B or more with native tool calling work best. If your chat model can’t see, a second vision model can describe images for it. Settings has a built-in test that checks whether a model can handle agent work.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="safety" class="yellow">
+    <div class="wrap">
+      <div class="split">
+        <div>
+          <h2>It stops and asks before anything risky</h2>
+          <p class="lead">The target is highlighted on the page while you decide. An approval covers that one action and its confirmation dialog.</p>
+          <h3>Always asks, on every site</h3>
+          <ul class="always">
+            <li>Buying and paying</li><li>Sending messages</li><li>Deleting</li><li>Sharing and moving</li><li>Downloads</li><li>Uploads</li>
+          </ul>
+        </div>
+        <div class="clip">
+          <video data-auto muted loop playsinline preload="none" width="1440" height="900" poster="media/approve.webp" aria-label="WebHand highlights the Place order button and waits for approval"><source src="media/approve.mp4" type="video/mp4"></video>
+          <button class="pause" type="button" hidden>Pause</button>
+        </div>
+      </div>
+      <div class="scroll" tabindex="0" role="region" aria-label="Site permission modes">
+        <table>
+          <caption>You set a mode for each site</caption>
+          <thead><tr><th scope="col">Mode</th><th scope="col">Reading</th><th scope="col">Changing things</th><th scope="col">Risky actions</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Ask before acting (default)</th><td>Yes</td><td>Asks</td><td>Asks</td></tr>
+            <tr><th scope="row">Act without asking</th><td>Yes</td><td>Yes</td><td>Asks</td></tr>
+            <tr><th scope="row">Blocked</th><td>No</td><td>No</td><td>No</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="facts">
+        <div><h3>Never touches passwords</h3><p>It doesn’t read or type them. It highlights the field and you fill it in.</p></div>
+        <div><h3>Doesn’t trust page text</h3><p>Pages can hide instructions meant for an AI. WebHand marks page content as untrusted and warns you when it spots an attempt. It knows common phrasings only, so approvals are the real protection.</p></div>
+        <div><h3>Stops when you say so</h3><p>Use the Stop button in the panel or on the page, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="automate">
+    <div class="wrap">
+      <h2>Set it up once, then let it run</h2>
+      <div class="split flip">
+        <img src="media/schedules.webp" width="1560" height="640" loading="lazy" alt="WebHand’s scheduled tasks: a weekday news brief, an hourly price watch and a Friday report table">
+        <div>
+          <h3>Scheduled tasks</h3>
+          <p>Run a prompt once, hourly, daily or weekly in a background tab. Get a notification every time, only when the result changes, or only when your condition is met, such as “the price is under $100”.</p>
+          <p class="note">Tasks run while Chrome is open. Anything that needs approval is skipped and reported to you.</p>
+        </div>
+      </div>
+      <div class="facts">
+        <div><h3>Recorded workflows</h3><p>Do a task once yourself. WebHand saves the steps and follows them next time, adapting if the page has changed.</p></div>
+        <div><h3>Shortcuts</h3><p>Save prompts you use often and call them with a slash, like <code>/summarize in French</code>.</p></div>
+        <div><h3>Right-click menu</h3><p>Ask about a page, a selection or an image from anywhere in Chrome.</p></div>
+      </div>
+      <div class="mcp">
+        <div>
+          <h3>Drive Chrome from Claude Code and other MCP clients</h3>
+          <p>The optional MCP bridge gives your coding agent WebHand’s browser tools, with the same site permissions and approvals. It runs only on your machine and needs Node and a copy of the source.</p>
+          <p><a href="https://github.com/MMF/WebHand#mcp-bridge-drive-the-browser-from-claude-code">Set up the MCP bridge</a></p>
+        </div>
+        <div class="code"><pre tabindex="0"><code>npm run mcp:install -- --id bdnfhhokellgbkmlimmbghabpbjibhdc
+claude mcp add webhand -- node /path/to/WebHand/mcp/server.mjs</code></pre><button type="button" class="copy">Copy</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tools" class="lav">
+    <div class="wrap">
+      <h2>All 41 tools</h2>
+      <p class="lead">This is everything the model can do in your browser, and when it needs your OK.</p>
+      <div class="filter" hidden>
+        <div role="group" aria-label="Filter by type">
+          <button type="button" data-f="" aria-pressed="true">All</button>
+          <button type="button" data-f="reading" aria-pressed="false">Reading</button>
+          <button type="button" data-f="acting" aria-pressed="false">Acting</button>
+          <button type="button" data-f="tabs" aria-pressed="false">Tabs</button>
+          <button type="button" data-f="task" aria-pressed="false">Task</button>
+        </div>
+        <label for="q">Search tools</label>
+        <input id="q" type="search" placeholder="table, screenshot, pdf…" autocomplete="off">
+      </div>
+      <p id="count" class="note" role="status"></p>
+      <ul class="tools">
+        <li data-g="reading"><code>read_page</code><p>Fresh outline of the page, one line per element with a ref (<code>[12] button "Sign in"</code>)</p><span class="no">Never asks</span></li>
+        <li data-g="reading"><code>get_text</code><p>Readable main text of the page (article, post, document), without menus and footers</p><span class="no">Never asks</span></li>
+        <li data-g="reading"><code>find</code><p>Finds elements by text or name. Scrolls long and virtualized lists to reach them</p><span class="no">Never asks</span></li>
+        <li data-g="reading"><code>screenshot</code><p>Visible area, full page, or one element. Optional numbered boxes that match refs</p><span class="no">Never asks</span></li>
+        <li data-g="reading"><code>zoom</code><p>Full-resolution crop of one element or region, to read small text, icons or charts</p><span class="no">Never asks</span></li>
+        <li data-g="reading"><code>look</code><p>Answers a visual question, using the model's own vision or the vision model</p><span class="no">Never asks</span></li>
+        <li data-g="reading"><code>extract_data</code><p>JSON that matches a schema you give, using structured output, then validated</p><span class="no">Never asks</span></li>
+        <li data-g="reading"><code>extract_table</code><p>A table or ARIA grid as CSV or JSON (header row as keys)</p><span class="no">Never asks</span></li>
+        <li data-g="reading"><code>read_pdf</code><p>Text of the PDF in the tab or at a URL, by page range</p><span class="no">Never asks</span></li>
+        <li data-g="reading"><code>search_history</code><p>Searches your browsing history by title or URL. Off until you turn on "history and bookmarks" in settings</p><span class="no">Never asks</span></li>
+        <li data-g="reading"><code>bookmarks</code><p>Searches your bookmarks by title or URL. Same switch</p><span class="no">Never asks</span></li>
+        <li data-g="reading"><code>read_console</code><p>Console messages and uncaught errors, filtered by level and regex</p><span class="no">Never asks</span></li>
+        <li data-g="reading"><code>read_network</code><p>Network requests with status, type, size and time, filtered by URL, status (<code>404</code>, <code>5xx</code>) or failed only</p><span class="no">Never asks</span></li>
+        <li data-g="acting"><code>click</code><p>Clicks an element by ref, or at screenshot coordinates (hit-tested; reports what was there)</p><span class="ask">Asks in ask mode</span></li>
+        <li data-g="acting"><code>type</code><p>Types into text fields and editors only. <code>clear</code> replaces the text, <code>submit</code> presses Enter. Refuses password fields</p><span class="ask">Asks in ask mode</span></li>
+        <li data-g="acting"><code>key_press</code><p>Presses a key or shortcut (<code>Enter</code>, <code>Escape</code>, <code>Control+a</code>)</p><span class="ask">Asks in ask mode</span></li>
+        <li data-g="acting"><code>form_input</code><p>Sets a select option, checkbox, radio, switch, date, number or range</p><span class="ask">Asks in ask mode</span></li>
+        <li data-g="acting"><code>scroll</code><p>Scrolls the page or its main list, or brings a ref into view</p><span class="no">Never asks</span></li>
+        <li data-g="acting"><code>hover</code><p>Hovers an element to open menus and tooltips</p><span class="no">Never asks</span></li>
+        <li data-g="acting"><code>drag</code><p>Drags element to element or point to point (sliders, kanban, drop zones)</p><span class="ask">Asks in ask mode</span></li>
+        <li data-g="acting"><code>upload_file</code><p>Uploads a file you pick in the panel into a file input or drop zone</p><span class="always">Always asks</span></li>
+        <li data-g="acting"><code>handle_dialog</code><p>Answers an alert, confirm, prompt or "leave page?" dialog</p><span class="ask">Ask mode (OK only)</span></li>
+        <li data-g="acting"><code>navigate</code><p>Goes to a URL, or back / forward</p><span class="no">Never asks</span></li>
+        <li data-g="acting"><code>reload</code><p>Reloads the page</p><span class="no">Never asks</span></li>
+        <li data-g="acting"><code>wait</code><p>Waits for a time, for some text to appear, or for a selector to match</p><span class="no">Never asks</span></li>
+        <li data-g="acting"><code>select_text</code><p>Highlights the text of an element, or part of it</p><span class="no">Never asks</span></li>
+        <li data-g="acting"><code>clipboard_write</code><p>Copies text to your clipboard</p><span class="ask">Asks in ask mode</span></li>
+        <li data-g="acting"><code>download</code><p>Saves a URL, or text the agent made (CSV, JSON…), to Downloads</p><span class="always">Always asks</span></li>
+        <li data-g="acting"><code>resize_window</code><p>Emulates a <code>mobile</code>, <code>tablet</code> or <code>desktop</code> viewport, or any size. Reset at task end</p><span class="no">Never asks</span></li>
+        <li data-g="acting"><code>run_js</code><p>Runs JavaScript in the page and returns the result. Off by default</p><span class="ask">On "Ask before acting" sites, with the code shown</span></li>
+        <li data-g="tabs"><code>tabs_list</code><p>Lists every tab in the WebHand group: id, title, URL, which is yours, and which task opened each</p><span class="no">Never asks</span></li>
+        <li data-g="tabs"><code>switch_tab</code><p>Continues in another of its tabs, for example one an action just opened</p><span class="no">Never asks</span></li>
+        <li data-g="tabs"><code>tabs_create</code><p>Opens a URL in a new tab in the WebHand group</p><span class="ask">Only over the tab limit</span></li>
+        <li data-g="tabs"><code>tabs_close</code><p>Closes a tab it opened; never the tab you started in</p><span class="ask">Only if it has no record of opening the tab</span></li>
+        <li data-g="tabs"><code>tabs_close_all_opened</code><p>Closes every tab it opened, in any task, and reports which closed. Keeps your original tab</p><span class="ask">Only to include your tab, or tabs it has no record of opening</span></li>
+        <li data-g="task"><code>ask_user</code><p>Asks you a question, with optional answer buttons (sign-ins, CAPTCHAs, 2FA, choices)</p><span class="no">Never asks</span></li>
+        <li data-g="task"><code>update_plan</code><p>Visible checklist for multi-step tasks</p><span class="no">Never asks</span></li>
+        <li data-g="task"><code>notes</code><p>Scratchpad that stays visible even after old steps are trimmed from the context</p><span class="no">Never asks</span></li>
+        <li data-g="task"><code>record_gif</code><p>Records actions as an animated GIF, with frames before and after each step</p><span class="no">Never asks</span></li>
+        <li data-g="task"><code>more_tools</code><p>Loads rarely used tools by name, when nothing else brought them in</p><span class="no">Never asks</span></li>
+        <li data-g="task"><code>done</code><p>Ends the task with a summary of the verified outcome, shown as a result card</p><span class="no">Never asks</span></li>
+      </ul>
+      <p class="note">“Asks in ask mode” means it asks on sites set to Ask before acting, and on every site when the target is risky. <code>run_js</code>, <code>search_history</code> and <code>bookmarks</code> are off until you turn them on.</p>
+    </div>
+  </section>
+
+  <section id="setup">
+    <div class="wrap">
+      <h2>Get started</h2>
+      <p class="lead">Works in Chrome 116 or later, and in Chromium, Edge and Brave. First, <a href="https://chromewebstore.google.com/detail/webhand/bdnfhhokellgbkmlimmbghabpbjibhdc">add WebHand from the Chrome Web Store</a>. Then connect a model.</p>
+      <div class="two">
+        <article>
+          <h3>With a local model</h3>
+          <ol>
+            <li><p>Install <a href="https://ollama.com">Ollama</a> and download a model.</p>
+              <div class="code"><pre tabindex="0"><code>ollama pull qwen3:8b</code></pre><button type="button" class="copy">Copy</button></div></li>
+            <li><p>Let WebHand connect to Ollama, then restart Ollama.</p>
+              <div class="os">
+                <h4>macOS app</h4>
+                <div class="code"><pre tabindex="0"><code>launchctl setenv OLLAMA_ORIGINS "chrome-extension://bdnfhhokellgbkmlimmbghabpbjibhdc"</code></pre><button type="button" class="copy">Copy</button></div>
+                <p class="note">macOS forgets this after a reboot. <a href="https://github.com/MMF/WebHand#ollama">Make it permanent</a>.</p>
+                <h4>Windows</h4>
+                <div class="code"><pre tabindex="0"><code>setx OLLAMA_ORIGINS "chrome-extension://bdnfhhokellgbkmlimmbghabpbjibhdc"</code></pre><button type="button" class="copy">Copy</button></div>
+                <h4>Linux, from a terminal</h4>
+                <div class="code"><pre tabindex="0"><code>OLLAMA_ORIGINS="chrome-extension://bdnfhhokellgbkmlimmbghabpbjibhdc" ollama serve</code></pre><button type="button" class="copy">Copy</button></div>
+                <p class="note">Running Ollama as a service? <a href="https://github.com/MMF/WebHand#ollama">See the systemd steps</a>.</p>
+              </div></li>
+            <li><p>Click the WebHand icon, pick your model and ask something.</p></li>
+          </ol>
+        </article>
+        <article>
+          <h3>With an API key</h3>
+          <ol>
+            <li><p>Click the WebHand icon. The settings page opens the first time.</p></li>
+            <li><p>Choose your provider under Hosted APIs. The “Get a key” link opens its key page.</p></li>
+            <li><p>Paste the key and click Test connection.</p></li>
+            <li><p>Pick a model and ask something.</p></li>
+          </ol>
+          <h3>From source</h3>
+          <p>With Node 20 or later, build it, then load the <code>dist</code> folder at <code>chrome://extensions</code> in Developer mode.</p>
+          <div class="code"><pre tabindex="0"><code>git clone https://github.com/MMF/WebHand.git
+cd WebHand
+npm install
+npm run build</code></pre><button type="button" class="copy">Copy</button></div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq" class="lav">
+    <div class="wrap faq">
+      <h2>Questions</h2>
+      <div>
+        <details><summary>Is WebHand free?</summary><p>Yes. The extension is free. With a local model there is no usage cost. With a hosted model, you pay your provider for what you use.</p></details>
+        <details><summary>Does my data leave my computer?</summary><p>Not with a local model. With a hosted model, your messages and the page content needed for the task go directly to the provider you chose. WebHand has no server and collects nothing. Read the <a href="https://github.com/MMF/WebHand/blob/main/docs/PRIVACY.md">privacy policy</a>.</p></details>
+        <details><summary>Why does Chrome say WebHand is debugging this browser?</summary><p>WebHand uses Chrome’s debugging interface to send real mouse and keyboard input, and Chrome shows a bar while it does. If you close the bar, WebHand falls back to simpler page events, and hover and drag stop working.</p></details>
+        <details><summary>What can’t it do?</summary><p>It can’t control pages Chrome protects, such as <code>chrome://</code> pages and the Web Store, or read inside iframes from another site. It asks you to handle sign-ins and CAPTCHAs. Uploads are limited to 25 MB.</p></details>
+        <details><summary>Ollama lists my models, but chats fail with error 403. Why?</summary><p>Ollama rejects requests from browser extensions until you allow them. Set <code>OLLAMA_ORIGINS</code> as shown in <a href="#setup">Get started</a>, then restart Ollama.</p></details>
+        <details><summary>Does it only work with models you’ve tested?</summary><p>No. It reads the context size and abilities from the model server, so new models work without an update. Models without native tool calling use a JSON fallback.</p></details>
+      </div>
+    </div>
+  </section>
+
+  <section class="end">
+    <div class="wrap">
+      <svg viewBox="0 0 128 128" aria-hidden="true"><use href="#bot"/></svg>
+      <h2>Try it on the page you have open</h2>
+      <div class="ctas">
+        <a class="btn yellow" href="https://chromewebstore.google.com/detail/webhand/bdnfhhokellgbkmlimmbghabpbjibhdc">Add to Chrome, free</a>
+        <a class="btn ghost" href="https://github.com/MMF/WebHand">View the source</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>WebHand by <a href="https://github.com/MMF">MMF</a></p>
+    <nav aria-label="Footer">
+      <a href="https://github.com/MMF/WebHand">GitHub</a>
+      <a href="https://github.com/MMF/WebHand#readme">Documentation</a>
+      <a href="https://github.com/MMF/WebHand/blob/main/docs/PRIVACY.md">Privacy</a>
+      <a href="https://github.com/MMF/WebHand/issues">Report a problem</a>
+      <a href="llms.txt">For AI agents</a>
+    </nav>
+  </div>
+</footer>
+<script src="main.js" defer></script>
+</body>
+</html>

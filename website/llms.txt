@@ -1,0 +1,40 @@
+# WebHand
+
+> WebHand is a free Chrome extension: an AI browser agent in the side panel. It reads the current page, clicks, types, fills in forms, extracts data and switches tabs. It runs on a local model (Ollama by default) or a hosted model with the user's own API key, and asks before risky actions.
+
+Key facts:
+
+- Install: https://chromewebstore.google.com/detail/webhand/bdnfhhokellgbkmlimmbghabpbjibhdc
+- Browsers: Chrome 116 or later; also Chromium, Edge and Brave.
+- Price: free. No account, no WebHand server, no telemetry. Hosted providers bill the user directly.
+- A model is not included. The user needs a local model server or an API key.
+- Local servers: Ollama (http://localhost:11434, default), LM Studio (http://localhost:1234/v1), llama.cpp (http://localhost:8080/v1, start with --jinja), vLLM (http://localhost:8000/v1).
+- Hosted providers: Claude, OpenAI, Google Gemini, DeepSeek, Mistral, Groq, xAI, OpenRouter, or any OpenAI-compatible URL.
+- Suggested local models: qwen3:8b, qwen3:14b, qwen2.5:7b, qwen2.5:14b. For images: qwen2.5vl:7b, gemma3:12b, llama3.2-vision.
+- Privacy: with a local model, pages and prompts stay on the computer. With a hosted model, messages and page content go directly to that provider.
+- Always needs approval: purchases, sending, deleting, sharing, moving, downloads, uploads. Passwords are never read or typed.
+- Other features: read-only Ask mode, scheduled tasks, recorded workflows, "/" shortcuts, searchable local history, 41 browser tools.
+- MCP bridge: Claude Code and other MCP clients can use the browser tools, with the same permissions and approvals.
+- Limits: can't control chrome:// pages or the Chrome Web Store, or read cross-origin iframes. Scheduled tasks run only while Chrome is open.
+
+Set up with Ollama:
+
+1. Add the extension from the Chrome Web Store.
+2. Run `ollama pull qwen3:8b`.
+3. Allow the extension's origin, then restart Ollama. Without this, chats fail with HTTP 403.
+   - macOS app: `launchctl setenv OLLAMA_ORIGINS "chrome-extension://bdnfhhokellgbkmlimmbghabpbjibhdc"`
+   - Windows: `setx OLLAMA_ORIGINS "chrome-extension://bdnfhhokellgbkmlimmbghabpbjibhdc"`
+   - Linux: `OLLAMA_ORIGINS="chrome-extension://bdnfhhokellgbkmlimmbghabpbjibhdc" ollama serve`
+4. Click the WebHand icon and pick the model.
+
+## Docs
+
+- [Full documentation](https://raw.githubusercontent.com/MMF/WebHand/main/README.md): setup, every tool and its approval rule, safety model, MCP bridge, known limitations
+- [Privacy policy](https://raw.githubusercontent.com/MMF/WebHand/main/docs/PRIVACY.md): what is handled and where it goes
+- [Source code](https://github.com/MMF/WebHand)
+- [Report a problem](https://github.com/MMF/WebHand/issues)
+
+## Optional
+
+- [Website](https://webhand.mfouad.dev/): overview with clips and illustrations
+- [Demo video](https://webhand.mfouad.dev/media/demo.mp4): 28 seconds, no sound
